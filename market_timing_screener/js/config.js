@@ -12,7 +12,7 @@
     { key: 'CS', name: 'Conso. de Base', shortName: 'Conso. Base', usTicker: 'S5CONS Index', euTicker: 'MXEU0CS Index' },
     { key: 'EN', name: 'Énergie', shortName: 'Énergie', usTicker: 'S5ENRS Index', euTicker: 'MXEU0EN Index' },
     { key: 'UTIL', name: 'Services aux Collectivités', shortName: 'Utilities', usTicker: 'S5UTIL Index', euTicker: 'MXEU0UT Index' },
-    { key: 'RE', name: 'Immobilier', shortName: 'Immobilier', usTicker: 'S5RLST Index', euTicker: 'MXEU0RE Index' },
+    { key: 'RE', name: 'Immobilier', shortName: 'Immobilier', usTicker: 'S5RLST Index', euTicker: 'SX86P Index' },
     { key: 'MAT', name: 'Matériaux', shortName: 'Matériaux', usTicker: 'S5MATR Index', euTicker: 'MXEU0MT Index' },
   ];
 
@@ -120,6 +120,8 @@
     map['CDX HY'] = 'US_HY_OAS';
     map['LP01OAS'] = 'EU_HY_OAS';
     map['ITRAXX XOVER'] = 'EU_HY_OAS';
+    map['MXEU0RE INDEX'] = 'EU_RE';
+    map['MXEU0RE'] = 'EU_RE';
     return map;
   }
 

@@ -18,6 +18,7 @@
   <script defer src="js/backtest.js"></script>
   <script defer src="js/demo-data.js"></script>
   <script defer src="js/parser.js"></script>
+  <script defer src="js/bbg-snapshot.js"></script>
   <script defer src="js/charts.js"></script>
   <script defer src="js/app.js"></script>
 </head>
@@ -40,7 +41,7 @@
           <div class="brand-sub">
             <span>Indicateur contrarien court terme 0–100 (5 piliers)</span>
             <span class="source-pill">
-              <span id="source-dot" class="source-dot demo"></span>
+              <span id="source-dot" class="source-dot"></span>
               <span id="source-label">Chargement…</span>
             </span>
           </div>
@@ -55,6 +56,9 @@
         <a href="templates/bloomberg_template.xlsx" download="bloomberg_template.xlsx" class="btn btn-dark">
           Template Bloomberg (.xlsx)
         </a>
+        <button type="button" id="btn-snapshot" class="btn btn-dark">
+          Bloomberg Figé (2024–2026)
+        </button>
         <button type="button" id="btn-demo" class="btn btn-dark">
           Mode Démo
         </button>

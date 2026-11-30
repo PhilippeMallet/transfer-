@@ -136,6 +136,19 @@ test('Univers complet sur le jeu Démo (3 indices + 22 secteurs GICS = 25 actifs
   }
 });
 
+test('Snapshot Bloomberg réel figé (2024–2026) : alignement BDH et calcul des 24 actifs cotés', () => {
+  const Snapshot = require('../js/bbg-snapshot.js');
+  const ds = Snapshot.loadSnapshotDataset(Parser, Config);
+  assert.strictEqual(ds.dates.length, 761);
+  assert.strictEqual(ds.meta.matchedAssetsCount, 24);
+  assert.deepStrictEqual(ds.meta.emptyAssets, ['MXEU0RE Index']);
+
+  const all = Engine.computeAll(Config.UNIVERSE, ds, Config.DEFAULT_PARAMS);
+  assert.strictEqual(Object.keys(all).length, 24);
+  assert.ok(all.SPX.latest.price > 7000, 'Dernier cours SPX attendu > 7000');
+  assert.ok(all.US_IT.latest.price > 6000, 'Dernier cours S5INFT aligné jusqu\'à fin nov. 2026');
+});
+
 if (!process.exitCode) {
   console.log(`\nTous les tests ont réussi (${passed}/${passed}).`);
 }
