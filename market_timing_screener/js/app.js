@@ -1,0 +1,663 @@
+/* global window, document */
+(function (root) {
+  'use strict';
+
+  const MTS = root.MTS;
+  const Config = MTS.Config;
+  const Engine = MTS.Engine;
+  const Backtest = MTS.Backtest;
+  const Demo = MTS.Demo;
+  const Parser = MTS.Parser;
+  const Charts = MTS.Charts;
+
+  const state = {
+    dataset: null,
+    results: {},
+    params: JSON.parse(JSON.stringify(Config.DEFAULT_PARAMS)),
+    activeTab: 'screener',
+    regionFilter: 'ALL',
+    sortKey: 'score',
+    sortDir: 'asc',
+    selectedAssetId: 'SPX',
+    detailRange: 252,
+    btAssetId: 'SPX',
+    btMode: 'confirmed',
+  };
+
+  function fmtNum(v, dec) {
+    if (v == null || !Number.isFinite(v)) return '—';
+    return v.toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  function fmtPct(v, dec) {
+    if (v == null || !Number.isFinite(v)) return '—';
+    const sign = v > 0 ? '+' : '';
+    return sign + v.toFixed(dec != null ? dec : 2) + '%';
+  }
+
+  function scoreColor(score) {
+    if (score == null || !Number.isFinite(score)) return '#64748b';
+    if (score < state.params.fearThreshold) return '#059669';
+    if (score > state.params.greedThreshold) return '#dc2626';
+    if (score < 42) return '#0d9488';
+    if (score > 58) return '#ea580c';
+    return '#334155';
+  }
+
+  function heatmapBg(score) {
+    if (score == null || !Number.isFinite(score)) return { bg: '#f1f5f9', fg: '#64748b' };
+    if (score < state.params.fearThreshold) return { bg: '#d1fae5', fg: '#065f46' };
+    if (score < 40) return { bg: '#ecfdf5', fg: '#047857' };
+    if (score <= 60) return { bg: '#f8fafc', fg: '#334155' };
+    if (score <= state.params.greedThreshold) return { bg: '#fff7ed', fg: '#c2410c' };
+    return { bg: '#fee2e2', fg: '#991b1b' };
+  }
+
+  function showStatus(msg, type) {
+    const banner = document.getElementById('status-banner');
+    const text = document.getElementById('status-text');
+    banner.className = 'status-banner visible ' + (type || '');
+    text.textContent = msg;
+  }
+
+  function hideStatus() {
+    document.getElementById('status-banner').className = 'status-banner';
+  }
+
+  function recompute() {
+    state.results = Engine.computeAll(Config.UNIVERSE, state.dataset, state.params);
+    const availableIds = Object.keys(state.results);
+    if (availableIds.length && !state.results[state.selectedAssetId]) {
+      state.selectedAssetId = availableIds[0];
+    }
+    if (availableIds.length && !state.results[state.btAssetId]) {
+      state.btAssetId = availableIds[0];
+    }
+    renderAll();
+  }
+
+  function renderHeader() {
+    const dot = document.getElementById('source-dot');
+    const label = document.getElementById('source-label');
+    dot.className = 'source-dot' + (state.dataset.isDemo ? ' demo' : '');
+    label.textContent = state.dataset.sourceName;
+
+    const dates = state.dataset.dates || [];
+    const lastDate = dates.length ? dates[dates.length - 1] : '—';
+    const firstDate = dates.length ? dates[0] : '—';
+    document.getElementById('header-date-meta').textContent =
+      `${dates.length} séances · ${firstDate} → ${lastDate}`;
+
+    document.getElementById('lbl-fear-th').textContent = state.params.fearThreshold;
+    document.getElementById('lbl-greed-th').textContent = state.params.greedThreshold;
+  }
+
+  function renderFlagships() {
+    const grid = document.getElementById('flagship-grid');
+    grid.innerHTML = '';
+
+    for (const f of Config.FLAGSHIP_INDICES) {
+      const res = state.results[f.id];
+      const lat = res && res.latest;
+      const card = document.createElement('div');
+      card.className = 'card flagship-card';
+
+      if (!lat) {
+        card.innerHTML = `
+          <div class="flagship-top">
+            <div>
+              <div class="flagship-name">${f.name}</div>
+              <div class="flagship-ticker mono">${f.ticker}</div>
+            </div>
+            <span class="badge badge-neutral">Absent du fichier</span>
+          </div>
+          <div class="card-subtitle">Importez cette série dans l'onglet PRICES pour activer le suivi.</div>
+        `;
+        grid.appendChild(card);
+        continue;
+      }
+
+      const regime = Engine.getRegimeInfo(lat.score, state.params.fearThreshold, state.params.greedThreshold);
+      const alertMeta = Engine.getAlertMeta(lat.alert);
+      const col = scoreColor(lat.score);
+
+      card.innerHTML = `
+        <div class="flagship-top">
+          <div>
+            <div class="flagship-name"><span class="region-tag ${f.region.toLowerCase()}">${f.region}</span>${f.name}</div>
+            <div class="flagship-ticker mono">${f.ticker} · ${fmtNum(lat.price, 2)}</div>
+          </div>
+          <span class="badge ${alertMeta.cls}">${alertMeta.label}</span>
+        </div>
+        <div class="flagship-body">
+          <div>
+            <div class="score-big mono" style="color:${col}">${lat.score.toFixed(1)}</div>
+            <div style="font-size:12px;font-weight:600;color:${col};margin-top:4px;">${regime.label}</div>
+          </div>
+          <div style="text-align:right;" class="mono">
+            <div class="${lat.perf5d >= 0 ? 'pos' : 'neg'}" style="font-size:13px;font-weight:600;">5j : ${fmtPct(lat.perf5d, 2)}</div>
+            <div class="${lat.perf20d >= 0 ? 'pos' : 'neg'}" style="font-size:12px;">20j : ${fmtPct(lat.perf20d, 2)}</div>
+          </div>
+        </div>
+        <div class="score-bar-track">
+          <div class="score-bar-marker" style="left:${lat.score.toFixed(1)}%;"></div>
+        </div>
+        <div class="flagship-foot">
+          <span>Δ Score 5j : <strong class="mono">${lat.scoreDelta5d != null ? (lat.scoreDelta5d >= 0 ? '+' : '') + lat.scoreDelta5d.toFixed(1) : '—'}</strong></span>
+          <span>${lat.activePillars}/5 piliers actifs</span>
+        </div>
+      `;
+
+      card.addEventListener('click', () => {
+        state.selectedAssetId = f.id;
+        switchTab('detail');
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function getFilteredSortedRows() {
+    const rows = [];
+    for (const asset of Config.UNIVERSE) {
+      const res = state.results[asset.id];
+      if (!res || !res.latest) continue;
+      const lat = res.latest;
+
+      if (state.regionFilter === 'US' && asset.region !== 'US') continue;
+      if (state.regionFilter === 'EU' && asset.region !== 'EU') continue;
+      if (state.regionFilter === 'ALERTS' && lat.alert === 'NEUTRAL') continue;
+
+      rows.push({ asset, lat });
+    }
+
+    const dir = state.sortDir === 'asc' ? 1 : -1;
+    const alertRank = { BUY_CONFIRMED: 1, PRE_BUY: 2, SELL_CONFIRMED: 3, PRE_SELL: 4, NEUTRAL: 5 };
+
+    rows.sort((a, b) => {
+      const k = state.sortKey;
+      let va, vb;
+      if (k === 'name') { va = a.asset.name; vb = b.asset.name; return va.localeCompare(vb) * dir; }
+      if (k === 'ticker') { va = a.asset.ticker; vb = b.asset.ticker; return va.localeCompare(vb) * dir; }
+      if (k === 'alert') { va = alertRank[a.lat.alert] || 9; vb = alertRank[b.lat.alert] || 9; return (va - vb) * dir; }
+      va = a.lat[k] != null ? a.lat[k] : 999999;
+      vb = b.lat[k] != null ? b.lat[k] : 999999;
+      return (va - vb) * dir;
+    });
+
+    return rows;
+  }
+
+  function renderScreenerTable() {
+    const tbody = document.getElementById('screener-tbody');
+    tbody.innerHTML = '';
+    const rows = getFilteredSortedRows();
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">Aucun actif ne correspond au filtre sélectionné.</td></tr>';
+      return;
+    }
+
+    for (const { asset, lat } of rows) {
+      const alertMeta = Engine.getAlertMeta(lat.alert);
+      const col = scoreColor(lat.score);
+      const pKeys = ['momentum', 'excess', 'volatility', 'breadth', 'credit'];
+
+      const miniHtml = pKeys.map((pk) => {
+        const v = lat.pillars[pk];
+        const hb = heatmapBg(v);
+        const txt = v != null ? Math.round(v) : '·';
+        return `<span class="mini-pillar-dot" style="background:${hb.bg};color:${hb.fg};" title="${pk}: ${v != null ? v.toFixed(1) : 'N/A'}">${txt}</span>`;
+      }).join('');
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>
+          <span class="region-tag ${asset.region.toLowerCase()}">${asset.region}</span>
+          <strong>${asset.name}</strong>
+        </td>
+        <td class="mono" style="color:var(--text-muted);font-size:12px;">${asset.ticker}</td>
+        <td class="num mono">${fmtNum(lat.price, 2)}</td>
+        <td class="num mono ${lat.perf5d >= 0 ? 'pos' : 'neg'}">${fmtPct(lat.perf5d, 2)}</td>
+        <td class="num mono ${lat.perf20d >= 0 ? 'pos' : 'neg'}">${fmtPct(lat.perf20d, 2)}</td>
+        <td class="num mono" style="font-weight:700;font-size:14px;color:${col}">${lat.score.toFixed(1)}</td>
+        <td class="num mono ${lat.scoreDelta5d >= 0 ? 'pos' : 'neg'}">${lat.scoreDelta5d != null ? (lat.scoreDelta5d >= 0 ? '+' : '') + lat.scoreDelta5d.toFixed(1) : '—'}</td>
+        <td><span class="badge ${alertMeta.cls}">${alertMeta.short}</span></td>
+        <td class="num"><div class="mini-pillars">${miniHtml}</div></td>
+      `;
+
+      tr.addEventListener('click', () => {
+        state.selectedAssetId = asset.id;
+        switchTab('detail');
+      });
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderHeatmap() {
+    const body = document.getElementById('heatmap-body');
+    body.innerHTML = '';
+
+    for (const s of Config.GICS_SECTORS) {
+      const usId = 'US_' + s.key;
+      const euId = 'EU_' + s.key;
+      const usRes = state.results[usId];
+      const euRes = state.results[euId];
+
+      const row = document.createElement('div');
+      row.className = 'heatmap-row';
+
+      const makeCell = (id, res, ticker) => {
+        const div = document.createElement('div');
+        div.className = 'heatmap-cell';
+        if (!res || !res.latest) {
+          div.style.background = '#f1f5f9';
+          div.innerHTML = `<span class="mono" style="font-size:12px;color:#64748b;">${ticker}</span><span style="font-size:12px;color:#94a3b8;">Absent</span>`;
+          return div;
+        }
+        const lat = res.latest;
+        const style = heatmapBg(lat.score);
+        const alertMeta = Engine.getAlertMeta(lat.alert);
+        div.style.background = style.bg;
+        div.style.color = style.fg;
+        div.innerHTML = `
+          <div>
+            <div class="heatmap-cell-score mono">${lat.score.toFixed(1)}</div>
+            <div style="font-size:11px;opacity:0.85;" class="mono">${ticker}</div>
+          </div>
+          <div class="heatmap-cell-meta">
+            <div><span class="badge ${alertMeta.cls}">${alertMeta.short}</span></div>
+            <div class="mono" style="margin-top:4px;font-weight:600;">5j ${fmtPct(lat.perf5d, 1)} · 20j ${fmtPct(lat.perf20d, 1)}</div>
+          </div>
+        `;
+        div.addEventListener('click', () => {
+          state.selectedAssetId = id;
+          switchTab('detail');
+        });
+        return div;
+      };
+
+      const label = document.createElement('div');
+      label.className = 'heatmap-sector-label';
+      label.textContent = s.name;
+
+      row.appendChild(label);
+      row.appendChild(makeCell(usId, usRes, s.usTicker));
+      row.appendChild(makeCell(euId, euRes, s.euTicker));
+      body.appendChild(row);
+    }
+  }
+
+  function populateSelects() {
+    const selects = [
+      { el: document.getElementById('detail-asset-select'), current: state.selectedAssetId },
+      { el: document.getElementById('bt-asset-select'), current: state.btAssetId },
+    ];
+    for (const { el, current } of selects) {
+      el.innerHTML = '';
+      for (const a of Config.UNIVERSE) {
+        if (!state.results[a.id]) continue;
+        const opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = `[${a.region}] ${a.name} (${a.ticker})`;
+        if (a.id === current) opt.selected = true;
+        el.appendChild(opt);
+      }
+    }
+  }
+
+  function renderDetail() {
+    const res = state.results[state.selectedAssetId];
+    if (!res || !res.latest) return;
+    const lat = res.latest;
+    const regime = Engine.getRegimeInfo(lat.score, state.params.fearThreshold, state.params.greedThreshold);
+    const alertMeta = Engine.getAlertMeta(lat.alert);
+
+    document.getElementById('detail-chart-title').textContent = `${res.asset.name} (${res.asset.ticker}) — Prix & Signaux`;
+    document.getElementById('detail-alert-badge').innerHTML = `<span class="badge ${alertMeta.cls}">${alertMeta.label}</span>`;
+    document.getElementById('detail-score-summary').textContent = `Score actuel : ${lat.score.toFixed(1)} / 100 (${regime.label})`;
+    document.getElementById('detail-date-label').textContent = lat.date;
+
+    const breakdown = document.getElementById('pillar-breakdown');
+    breakdown.innerHTML = '';
+    for (const pm of Config.PILLAR_META) {
+      const val = lat.pillars[pm.key];
+      const w = state.params.weights[pm.key];
+      const col = scoreColor(val);
+      const item = document.createElement('div');
+      item.innerHTML = `
+        <div class="pillar-row-top">
+          <div>
+            <strong>${pm.label}</strong>
+            <span style="color:var(--text-muted);font-size:11px;"> (${w}%)</span>
+          </div>
+          <span class="mono" style="font-weight:700;color:${col}">${val != null ? val.toFixed(1) : 'N/A (redistribué)'}</span>
+        </div>
+        <div class="pillar-bar-bg">
+          <div class="pillar-bar-fill" style="width:${val != null ? val.toFixed(1) : 0}%;background:${col};"></div>
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${pm.desc}</div>
+      `;
+      breakdown.appendChild(item);
+    }
+
+    if (state.activeTab === 'detail') {
+      Charts.renderPriceChart('chart-price', res, state.detailRange);
+      Charts.renderScoreChart('chart-score', res, state.params, state.detailRange);
+    }
+  }
+
+  function renderBacktest() {
+    const res = state.results[state.btAssetId];
+    if (!res) return;
+    const bt = Backtest.runBacktest(res, { triggerMode: state.btMode });
+
+    const kpiGrid = document.getElementById('bt-kpi-grid');
+    const stLC = bt.stats.longCash;
+    const stLS = bt.stats.longShort;
+    const stBH = bt.stats.buyHold;
+
+    kpiGrid.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">Long / Cash (Long-Only)</div>
+        <div class="kpi-value mono ${stLC.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stLC.totalReturn, 1)}</div>
+        <div class="kpi-sub mono">Sharpe ${fmtNum(stLC.sharpe, 2)} · MaxDD ${fmtPct(stLC.maxDD, 1)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Long / Short (Overlay)</div>
+        <div class="kpi-value mono ${stLS.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stLS.totalReturn, 1)}</div>
+        <div class="kpi-sub mono">Sharpe ${fmtNum(stLS.sharpe, 2)} · MaxDD ${fmtPct(stLS.maxDD, 1)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Buy &amp; Hold (${res.asset.id})</div>
+        <div class="kpi-value mono ${stBH.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stBH.totalReturn, 1)}</div>
+        <div class="kpi-sub mono">Sharpe ${fmtNum(stBH.sharpe, 2)} · MaxDD ${fmtPct(stBH.maxDD, 1)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Activité des Signaux</div>
+        <div class="kpi-value mono">${bt.events.length}</div>
+        <div class="kpi-sub mono">${bt.stats.tradesCount} bascules de position</div>
+      </div>
+    `;
+
+    // Event study table
+    const evBody = document.getElementById('bt-event-tbody');
+    evBody.innerHTML = '';
+    const order = ['BUY_CONFIRMED', 'PRE_BUY', 'SELL_CONFIRMED', 'PRE_SELL'];
+    for (const et of order) {
+      const es = bt.eventStats[et];
+      const am = Engine.getAlertMeta(et);
+      const h5 = es.horizons[5];
+      const h10 = es.horizons[10];
+      const h20 = es.horizons[20];
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><span class="badge ${am.cls}">${am.label}</span></td>
+        <td class="num mono">${es.totalEvents}</td>
+        <td class="num mono ${h5.mean >= 0 ? 'pos' : 'neg'}">${fmtPct(h5.mean, 2)}</td>
+        <td class="num mono">${h5.hitRate != null ? h5.hitRate.toFixed(0) + '%' : '—'}</td>
+        <td class="num mono ${h10.mean >= 0 ? 'pos' : 'neg'}">${fmtPct(h10.mean, 2)}</td>
+        <td class="num mono">${h10.hitRate != null ? h10.hitRate.toFixed(0) + '%' : '—'}</td>
+        <td class="num mono ${h20.mean >= 0 ? 'pos' : 'neg'}">${fmtPct(h20.mean, 2)}</td>
+        <td class="num mono">${h20.hitRate != null ? h20.hitRate.toFixed(0) + '%' : '—'}</td>
+      `;
+      evBody.appendChild(tr);
+    }
+
+    // Signal journal (most recent first)
+    const logBody = document.getElementById('bt-log-tbody');
+    logBody.innerHTML = '';
+    const revEvents = [...bt.events].reverse();
+    document.getElementById('bt-log-count').textContent = `${revEvents.length} événements historiques`;
+    for (const ev of revEvents) {
+      const am = Engine.getAlertMeta(ev.type);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="mono">${ev.date}</td>
+        <td><span class="badge ${am.cls}">${am.label}</span></td>
+        <td class="num mono">${fmtNum(ev.price, 2)}</td>
+        <td class="num mono" style="font-weight:600;">${ev.score.toFixed(1)}</td>
+        <td class="num mono ${ev.fwd5 >= 0 ? 'pos' : 'neg'}">${fmtPct(ev.fwd5, 2)}</td>
+        <td class="num mono ${ev.fwd10 >= 0 ? 'pos' : 'neg'}">${fmtPct(ev.fwd10, 2)}</td>
+        <td class="num mono ${ev.fwd20 >= 0 ? 'pos' : 'neg'}">${fmtPct(ev.fwd20, 2)}</td>
+      `;
+      logBody.appendChild(tr);
+    }
+
+    if (state.activeTab === 'backtest') {
+      Charts.renderEquityChart('chart-equity', bt);
+    }
+  }
+
+  function renderAll() {
+    renderHeader();
+    populateSelects();
+    renderFlagships();
+    renderScreenerTable();
+    renderHeatmap();
+    renderDetail();
+    renderBacktest();
+  }
+
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === tabName);
+    });
+    document.querySelectorAll('.view-section').forEach((s) => {
+      s.classList.toggle('active', s.id === 'view-' + tabName);
+    });
+    if (tabName === 'detail') renderDetail();
+    if (tabName === 'backtest') renderBacktest();
+  }
+
+  function downloadCsv(filename, headers, rows) {
+    const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const lines = [headers.map(esc).join(';')];
+    for (const r of rows) lines.push(r.map(esc).join(';'));
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    try {
+      const parsed = await Parser.parseFile(file, Config);
+      state.dataset = parsed;
+      recompute();
+      showStatus(
+        `Import réussi : ${parsed.sourceName} (${parsed.meta.matchedAssetsCount} indices/secteurs, ${parsed.meta.macroCount} séries macro, ${parsed.meta.breadthCount} séries breadth, ${parsed.dates.length} séances).`,
+        'success'
+      );
+    } catch (err) {
+      showStatus('Erreur d\'import : ' + (err && err.message ? err.message : String(err)), 'error');
+    }
+  }
+
+  function syncSlidersFromParams() {
+    document.getElementById('param-fear').value = state.params.fearThreshold;
+    document.getElementById('val-fear').textContent = state.params.fearThreshold;
+    document.getElementById('param-greed').value = state.params.greedThreshold;
+    document.getElementById('val-greed').textContent = state.params.greedThreshold;
+    document.getElementById('param-win').value = state.params.percentileWindow;
+    document.getElementById('val-win').textContent = state.params.percentileWindow;
+    for (const k of Object.keys(state.params.weights)) {
+      document.getElementById('w-' + k).value = state.params.weights[k];
+      document.getElementById('val-w-' + k).textContent = state.params.weights[k] + '%';
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('status-close').addEventListener('click', hideStatus);
+
+    const fileInput = document.getElementById('file-input');
+    document.getElementById('btn-import').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+      fileInput.value = '';
+    });
+
+    document.getElementById('btn-demo').addEventListener('click', () => {
+      state.dataset = Demo.generateDemoDataset(Config);
+      recompute();
+      showStatus('Jeu de données Démo rechargé (2 ans simulés US & Europe).', 'success');
+    });
+
+    // Global drag & drop
+    const overlay = document.getElementById('drag-overlay');
+    let dragCounter = 0;
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      overlay.classList.add('active');
+    });
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        overlay.classList.remove('active');
+      }
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      overlay.classList.remove('active');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // Region filters
+    document.querySelectorAll('#region-filters .pill-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#region-filters .pill-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.regionFilter = b.dataset.filter;
+        renderScreenerTable();
+      });
+    });
+
+    // Table sorting
+    document.querySelectorAll('#screener-table th[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = key === 'score' || key === 'alert' ? 'asc' : 'desc';
+        }
+        renderScreenerTable();
+      });
+    });
+
+    // Detail controls
+    document.getElementById('detail-asset-select').addEventListener('change', (e) => {
+      state.selectedAssetId = e.target.value;
+      renderDetail();
+    });
+    document.querySelectorAll('#detail-range-pills .pill-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#detail-range-pills .pill-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.detailRange = Number(b.dataset.range);
+        renderDetail();
+      });
+    });
+
+    // Live sliders
+    const onParamChange = () => {
+      state.params.fearThreshold = Number(document.getElementById('param-fear').value);
+      state.params.greedThreshold = Number(document.getElementById('param-greed').value);
+      state.params.percentileWindow = Number(document.getElementById('param-win').value);
+      for (const k of Object.keys(state.params.weights)) {
+        state.params.weights[k] = Number(document.getElementById('w-' + k).value);
+      }
+      syncSlidersFromParams();
+      recompute();
+    };
+    ['param-fear', 'param-greed', 'param-win', 'w-momentum', 'w-excess', 'w-volatility', 'w-breadth', 'w-credit'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', onParamChange);
+    });
+
+    document.getElementById('btn-reset-params').addEventListener('click', () => {
+      state.params = JSON.parse(JSON.stringify(Config.DEFAULT_PARAMS));
+      syncSlidersFromParams();
+      recompute();
+    });
+
+    // Backtest controls
+    document.getElementById('bt-asset-select').addEventListener('change', (e) => {
+      state.btAssetId = e.target.value;
+      renderBacktest();
+    });
+    document.querySelectorAll('#bt-mode-pills .pill-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#bt-mode-pills .pill-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.btMode = b.dataset.mode;
+        renderBacktest();
+      });
+    });
+
+    // CSV exports
+    document.getElementById('btn-export-screener').addEventListener('click', () => {
+      const rows = getFilteredSortedRows().map(({ asset, lat }) => [
+        asset.region,
+        asset.name,
+        asset.ticker,
+        lat.date,
+        lat.price.toFixed(2),
+        lat.perf5d != null ? lat.perf5d.toFixed(2) : '',
+        lat.perf20d != null ? lat.perf20d.toFixed(2) : '',
+        lat.score.toFixed(1),
+        Engine.getAlertMeta(lat.alert).label,
+      ]);
+      downloadCsv(
+        'market_timing_screener.csv',
+        ['Région', 'Actif', 'Ticker BBG', 'Date', 'Prix', 'Perf 5j (%)', 'Perf 20j (%)', 'Score 0-100', 'Signal'],
+        rows
+      );
+    });
+
+    document.getElementById('btn-export-bt').addEventListener('click', () => {
+      const res = state.results[state.btAssetId];
+      if (!res) return;
+      const bt = Backtest.runBacktest(res, { triggerMode: state.btMode });
+      const rows = bt.events.map((ev) => [
+        ev.date,
+        res.asset.ticker,
+        Engine.getAlertMeta(ev.type).label,
+        ev.price.toFixed(2),
+        ev.score.toFixed(1),
+        ev.fwd5 != null ? ev.fwd5.toFixed(2) : '',
+        ev.fwd10 != null ? ev.fwd10.toFixed(2) : '',
+        ev.fwd20 != null ? ev.fwd20.toFixed(2) : '',
+      ]);
+      downloadCsv(
+        `backtest_signaux_${res.asset.id}.csv`,
+        ['Date', 'Ticker', 'Signal', 'Prix', 'Score', 'Fwd +5j (%)', 'Fwd +10j (%)', 'Fwd +20j (%)'],
+        rows
+      );
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    syncSlidersFromParams();
+    state.dataset = Demo.generateDemoDataset(Config);
+    recompute();
+  });
+})(window);
