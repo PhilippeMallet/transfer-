@@ -507,6 +507,15 @@
       fileInput.value = '';
     });
 
+    const btnSnapshot = document.getElementById('btn-snapshot');
+    if (btnSnapshot && MTS.Snapshot) {
+      btnSnapshot.addEventListener('click', () => {
+        state.dataset = MTS.Snapshot.loadSnapshotDataset(Parser, Config);
+        recompute();
+        showStatus('Données réelles Bloomberg figées (2024–2026) chargées.', 'success');
+      });
+    }
+
     document.getElementById('btn-demo').addEventListener('click', () => {
       state.dataset = Demo.generateDemoDataset(Config);
       recompute();
@@ -657,7 +666,9 @@
   document.addEventListener('DOMContentLoaded', () => {
     bindEvents();
     syncSlidersFromParams();
-    state.dataset = Demo.generateDemoDataset(Config);
+    state.dataset = MTS.Snapshot
+      ? MTS.Snapshot.loadSnapshotDataset(Parser, Config)
+      : Demo.generateDemoDataset(Config);
     recompute();
   });
 })(window);
