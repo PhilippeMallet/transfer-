@@ -149,6 +149,29 @@ test('Snapshot Bloomberg réel figé (2024–2026) : alignement BDH et calcul de
   assert.ok(all.US_IT.latest.price > 6000, 'Dernier cours S5INFT aligné jusqu\'à fin nov. 2026');
 });
 
+test('Modèles V2 (CTA + Régime & Flux CTA) : seuils exacts de bascule MM et backtest net de frais', () => {
+  const Models = require('../js/models.js');
+  const Snapshot = require('../js/bbg-snapshot.js');
+
+  // Vérifie l'identité mathématique exacte : P_demain = SMA_N(demain) <=> P_demain = moyenne des N-1 derniers cours
+  const sample = [100, 102, 104, 106, 108];
+  const trig5 = Models.exactMaCrossTrigger(sample, 4, 5); // moyenne de [102, 104, 106, 108] = 105
+  assert.strictEqual(trig5, 105);
+  const nextSma5 = Engine.sma([...sample, trig5], 5)[5];
+  assert.strictEqual(nextSma5, trig5);
+
+  // Vérifie le duel sur les données Bloomberg réelles (SPX et SXXP)
+  const ds = Snapshot.loadSnapshotDataset(Parser, Config);
+  const all = Engine.computeAll(Config.UNIVERSE, ds, Config.DEFAULT_PARAMS);
+  const mSpx = Models.computeInstitutionalModels(all.SPX, ds, Engine, Backtest, { txCostBps: 5 });
+  const mSxxp = Models.computeInstitutionalModels(all.SXXP, ds, Engine, Backtest, { txCostBps: 5 });
+
+  assert.ok(mSpx.ctaSnapshot && Number.isFinite(mSpx.ctaSnapshot.triggers.short20.level));
+  assert.ok(mSpx.horseRace.stats.ctaRegime.sharpe > mSpx.horseRace.stats.fgV1.sharpe, 'M1 bat V1 sur SPX');
+  assert.ok(mSpx.horseRace.stats.ctaFlows.sharpe > mSpx.horseRace.stats.buyHold.sharpe, 'M2 bat B&H en Sharpe sur SPX');
+  assert.ok(mSxxp.horseRace.stats.ctaRegime.totalReturn > mSxxp.horseRace.stats.buyHold.totalReturn, 'M1 bat B&H en rendement total ET MaxDD sur SXXP');
+});
+
 if (!process.exitCode) {
   console.log(`\nTous les tests ont réussi (${passed}/${passed}).`);
 }

@@ -282,11 +282,150 @@
     });
   }
 
+  function renderCtaPosChart(canvasId, modelRes, rangeCount) {
+    destroyChart(canvasId);
+    const el = document.getElementById(canvasId);
+    if (!el || typeof Chart === 'undefined') return;
+
+    const total = modelRes.dates.length;
+    const start = Math.max(0, total - (rangeCount || 252));
+    const dates = modelRes.dates.slice(start);
+    const ctaPos = modelRes.ctaNetPos.slice(start);
+    const expA = modelRes.expRegime.slice(start);
+    const zeroLine = dates.map(() => 0);
+
+    const opts = commonOptions();
+    opts.scales = {
+      x: {
+        grid: { display: false },
+        ticks: { color: '#64748b', maxTicksLimit: 8, font: { family: "'JetBrains Mono', monospace", size: 10 } },
+      },
+      y: {
+        min: -100,
+        max: 120,
+        position: 'right',
+        grid: { color: 'rgba(148, 163, 184, 0.16)' },
+        ticks: {
+          stepSize: 50,
+          color: '#64748b',
+          font: { family: "'JetBrains Mono', monospace", size: 10 },
+          callback: (v) => v + '%',
+        },
+      },
+    };
+
+    instances[canvasId] = new Chart(el.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: dates,
+        datasets: [
+          {
+            label: 'Positionnement Net CTA Systématiques (-100% à +100%)',
+            data: ctaPos,
+            borderColor: '#1d4ed8',
+            backgroundColor: 'rgba(29, 78, 216, 0.10)',
+            borderWidth: 2,
+            pointRadius: 0,
+            fill: true,
+            tension: 0.12,
+          },
+          {
+            label: 'Exposition Modèle 1 CTA+Régime (25% à 100%)',
+            data: expA,
+            borderColor: '#059669',
+            borderWidth: 1.8,
+            borderDash: [4, 3],
+            pointRadius: 0,
+            stepped: true,
+          },
+          {
+            label: 'Neutre (0%)',
+            data: zeroLine,
+            borderColor: '#94a3b8',
+            borderWidth: 1,
+            borderDash: [2, 2],
+            pointRadius: 0,
+          },
+        ],
+      },
+      options: opts,
+    });
+  }
+
+  function renderHorseRaceChart(canvasId, horseRace) {
+    destroyChart(canvasId);
+    const el = document.getElementById(canvasId);
+    if (!el || typeof Chart === 'undefined') return;
+
+    const opts = commonOptions();
+    opts.scales = {
+      x: {
+        grid: { display: false },
+        ticks: { color: '#64748b', maxTicksLimit: 8, font: { family: "'JetBrains Mono', monospace", size: 10 } },
+      },
+      y: {
+        position: 'right',
+        grid: { color: 'rgba(148, 163, 184, 0.16)' },
+        ticks: {
+          color: '#64748b',
+          font: { family: "'JetBrains Mono', monospace", size: 10 },
+          callback: (v) => v.toFixed(0),
+        },
+      },
+    };
+
+    instances[canvasId] = new Chart(el.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: horseRace.dates,
+        datasets: [
+          {
+            label: 'Modèle 1 : CTA + Régime Vol/Crédit (net frais)',
+            data: horseRace.curves.ctaRegime,
+            borderColor: '#059669',
+            borderWidth: 2.4,
+            pointRadius: 0,
+            tension: 0.1,
+          },
+          {
+            label: 'Modèle 2 : Flux CTA & Short-Squeeze (net frais)',
+            data: horseRace.curves.ctaFlows,
+            borderColor: '#1d4ed8',
+            borderWidth: 2.1,
+            pointRadius: 0,
+            tension: 0.1,
+          },
+          {
+            label: 'Buy & Hold Indice',
+            data: horseRace.curves.buyHold,
+            borderColor: '#475569',
+            borderWidth: 1.6,
+            borderDash: [5, 3],
+            pointRadius: 0,
+            tension: 0.1,
+          },
+          {
+            label: 'V1 : Fear & Greed Contrarien pur (référence)',
+            data: horseRace.curves.fgV1,
+            borderColor: '#dc2626',
+            borderWidth: 1.3,
+            borderDash: [2, 3],
+            pointRadius: 0,
+            tension: 0.1,
+          },
+        ],
+      },
+      options: opts,
+    });
+  }
+
   root.MTS = root.MTS || {};
   root.MTS.Charts = {
     renderPriceChart,
     renderScoreChart,
     renderEquityChart,
+    renderCtaPosChart,
+    renderHorseRaceChart,
     destroyChart,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
