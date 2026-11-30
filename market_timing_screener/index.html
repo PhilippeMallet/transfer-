@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Market Timing Screener — US &amp; Europe (Fear &amp; Greed Court Terme)</title>
+  <meta name="description" content="Screener contrarien court terme (0-100) sur les indices S&amp;P 500, STOXX Europe 50/600 et leurs 22 secteurs GICS avec import Excel Bloomberg et backtest historique." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- Client-side Excel/CSV parsing & Charting (zero backend, data stays in browser) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- Classic scripts so index.html works both on GitHub Pages AND via file:// -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/backtest.js"></script>
+  <script defer src="js/demo-data.js"></script>
+  <script defer src="js/parser.js"></script>
+  <script defer src="js/charts.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <!-- Full-screen Drag & Drop Overlay -->
+  <div id="drag-overlay" class="drag-overlay" aria-hidden="true">
+    <div class="drag-overlay-box">
+      <h2>Déposez votre export Bloomberg (.xlsx / .csv)</h2>
+      <p>Les données restent 100 % locales dans votre navigateur — aucun envoi réseau.</p>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">FG</div>
+        <div>
+          <h1>Market Timing Screener — US &amp; Europe</h1>
+          <div class="brand-sub">
+            <span>Indicateur contrarien court terme 0–100 (5 piliers)</span>
+            <span class="source-pill">
+              <span id="source-dot" class="source-dot demo"></span>
+              <span id="source-label">Chargement…</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <input type="file" id="file-input" accept=".xlsx,.xls,.csv" hidden />
+        <button type="button" id="btn-import" class="btn btn-primary">
+          Importer Excel / CSV Bloomberg
+        </button>
+        <a href="templates/bloomberg_template.xlsx" download="bloomberg_template.xlsx" class="btn btn-dark">
+          Template Bloomberg (.xlsx)
+        </a>
+        <button type="button" id="btn-demo" class="btn btn-dark">
+          Mode Démo
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navigation Tabs -->
+  <nav class="nav-bar" aria-label="Vues principales">
+    <div class="nav-inner">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="screener" role="tab">Synthèse &amp; Screener</button>
+        <button type="button" class="tab-btn" data-tab="heatmap" role="tab">Heatmap Secteurs GICS</button>
+        <button type="button" class="tab-btn" data-tab="detail" role="tab">Analyse Détaillée</button>
+        <button type="button" class="tab-btn" data-tab="backtest" role="tab">Backtest Historique</button>
+      </div>
+      <div class="date-meta mono" id="header-date-meta">—</div>
+    </div>
+  </nav>
+
+  <!-- Main Workspace -->
+  <main class="main">
+    <div id="status-banner" class="status-banner" role="status">
+      <span id="status-text"></span>
+      <button type="button" id="status-close" class="btn btn-sm">Fermer</button>
+    </div>
+
+    <!-- VIEW 1: Synthèse & Screener -->
+    <section id="view-screener" class="view-section active">
+      <div id="flagship-grid" class="flagship-grid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Screener Indices &amp; Secteurs GICS (US / Europe)</h2>
+            <div class="card-subtitle">Lecture contrarienne : &lt; <span id="lbl-fear-th">25</span> = Peur extrême (Achat) · &gt; <span id="lbl-greed-th">75</span> = Avidité extrême (Vente). Cliquez sur une ligne pour ouvrir l'analyse détaillée.</div>
+          </div>
+          <div class="toolbar" style="margin-bottom:0;">
+            <div class="pill-group" id="region-filters">
+              <button type="button" class="pill-btn active" data-filter="ALL">Tout</button>
+              <button type="button" class="pill-btn" data-filter="US">US</button>
+              <button type="button" class="pill-btn" data-filter="EU">Europe</button>
+              <button type="button" class="pill-btn" data-filter="ALERTS">Alertes actives</button>
+            </div>
+            <button type="button" id="btn-export-screener" class="btn btn-sm">Exporter CSV</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table" id="screener-table">
+            <thead>
+              <tr>
+                <th data-sort="name">Indice / Secteur</th>
+                <th data-sort="ticker">Ticker BBG</th>
+                <th class="num" data-sort="price">Dernier</th>
+                <th class="num" data-sort="perf5d">Perf 5j</th>
+                <th class="num" data-sort="perf20d">Perf 20j</th>
+                <th class="num" data-sort="score">Score 0-100</th>
+                <th class="num" data-sort="scoreDelta5d">Δ Score 5j</th>
+                <th data-sort="alert">Signal</th>
+                <th class="num">5 Piliers (M · E · V · B · C)</th>
+              </tr>
+            </thead>
+            <tbody id="screener-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Heatmap GICS US vs Europe -->
+    <section id="view-heatmap" class="view-section">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Heatmap Comparée des 11 Secteurs GICS — US (S&amp;P 500) vs Europe (STOXX 600)</h2>
+            <div class="card-subtitle">Vert = Peur extrême / opportunité d'achat contrarienne · Rouge = Avidité extrême / zone de prise de profit. Cliquez sur une cellule pour ouvrir le graphique.</div>
+          </div>
+        </div>
+        <div class="heatmap-header-row">
+          <div>Secteur GICS</div>
+          <div>États-Unis (S&amp;P 500 GICS)</div>
+          <div>Europe (STOXX 600 / MSCI EU GICS)</div>
+        </div>
+        <div id="heatmap-body"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Analyse Détaillée -->
+    <section id="view-detail" class="view-section">
+      <div class="toolbar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label for="detail-asset-select" style="font-weight:600;font-size:13px;">Actif analysé :</label>
+          <select id="detail-asset-select" class="input-select"></select>
+        </div>
+        <div class="pill-group" id="detail-range-pills">
+          <button type="button" class="pill-btn" data-range="126">6 mois</button>
+          <button type="button" class="pill-btn active" data-range="252">1 an</button>
+          <button type="button" class="pill-btn" data-range="520">2 ans / Tout</button>
+        </div>
+      </div>
+
+      <div class="detail-layout">
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title" id="detail-chart-title">Prix &amp; Signaux de Timing</h2>
+                <div class="card-subtitle">Triangles pleins = Signaux confirmés au retournement · Cercles creux = Pré-alertes d'entrée en zone extrême</div>
+              </div>
+              <div id="detail-alert-badge"></div>
+            </div>
+            <div class="chart-box-lg">
+              <canvas id="chart-price"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Score Fear &amp; Greed Court Terme (0–100)</h2>
+              <div class="card-subtitle mono" id="detail-score-summary">—</div>
+            </div>
+            <div class="chart-box-md">
+              <canvas id="chart-score"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <aside class="card">
+          <div class="card-header">
+            <h2 class="card-title">Décomposition des 5 Piliers</h2>
+            <span class="card-subtitle mono" id="detail-date-label">—</span>
+          </div>
+          <div id="pillar-breakdown" class="pillar-list"></div>
+
+          <div class="param-group">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:12.5px;">Calibrage en direct</strong>
+              <button type="button" id="btn-reset-params" class="btn btn-sm">Réinitialiser</button>
+            </div>
+
+            <div class="slider-row">
+              <label for="param-fear">Seuil Peur (Achat &lt;)</label>
+              <span class="mono" id="val-fear">25</span>
+              <input type="range" id="param-fear" min="10" max="40" step="1" value="25" />
+            </div>
+
+            <div class="slider-row">
+              <label for="param-greed">Seuil Avidité (Vente &gt;)</label>
+              <span class="mono" id="val-greed">75</span>
+              <input type="range" id="param-greed" min="60" max="90" step="1" value="75" />
+            </div>
+
+            <div class="slider-row">
+              <label for="param-win">Fenêtre percentile (séances)</label>
+              <span class="mono" id="val-win">126</span>
+              <input type="range" id="param-win" min="60" max="252" step="6" value="126" />
+            </div>
+
+            <div class="slider-row">
+              <label for="w-momentum">Poids Momentum CT</label>
+              <span class="mono" id="val-w-momentum">25%</span>
+              <input type="range" id="w-momentum" min="0" max="60" step="5" value="25" />
+            </div>
+            <div class="slider-row">
+              <label for="w-excess">Poids Distance / Excès</label>
+              <span class="mono" id="val-w-excess">25%</span>
+              <input type="range" id="w-excess" min="0" max="60" step="5" value="25" />
+            </div>
+            <div class="slider-row">
+              <label for="w-volatility">Poids Volatilité &amp; Stress</label>
+              <span class="mono" id="val-w-volatility">20%</span>
+              <input type="range" id="w-volatility" min="0" max="60" step="5" value="20" />
+            </div>
+            <div class="slider-row">
+              <label for="w-breadth">Poids Breadth</label>
+              <span class="mono" id="val-w-breadth">15%</span>
+              <input type="range" id="w-breadth" min="0" max="60" step="5" value="15" />
+            </div>
+            <div class="slider-row">
+              <label for="w-credit">Poids Crédit HY</label>
+              <span class="mono" id="val-w-credit">15%</span>
+              <input type="range" id="w-credit" min="0" max="60" step="5" value="15" />
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 4: Backtest Historique -->
+    <section id="view-backtest" class="view-section">
+      <div class="toolbar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label for="bt-asset-select" style="font-weight:600;font-size:13px;">Actif backtesté :</label>
+          <select id="bt-asset-select" class="input-select"></select>
+          <div class="pill-group" id="bt-mode-pills">
+            <button type="button" class="pill-btn active" data-mode="confirmed">Signaux Confirmés (Retournement)</button>
+            <button type="button" class="pill-btn" data-mode="pre">Pré-alertes (Entrée directe)</button>
+          </div>
+        </div>
+        <button type="button" id="btn-export-bt" class="btn btn-sm">Exporter Journal Signaux (.csv)</button>
+      </div>
+
+      <div id="bt-kpi-grid" class="kpi-grid"></div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Courbe d'Équité Comparée (Base 100, sans look-ahead bias)</h2>
+            <div class="card-subtitle">Exécution à la clôture du signal t, appliquée aux rendements à partir de t+1</div>
+          </div>
+        </div>
+        <div class="chart-box-lg">
+          <canvas id="chart-equity"></canvas>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Étude d'Événements — Rendements Forward (+5j / +10j / +20j)</h2>
+            <div class="card-subtitle">Hit-Rate = % de trades gagnants (hausse après Achat, baisse après Vente)</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Type d'alerte</th>
+                <th class="num">Nb signaux</th>
+                <th class="num">Moy. +5j</th>
+                <th class="num">Hit +5j</th>
+                <th class="num">Moy. +10j</th>
+                <th class="num">Hit +10j</th>
+                <th class="num">Moy. +20j</th>
+                <th class="num">Hit +20j</th>
+              </tr>
+            </thead>
+            <tbody id="bt-event-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Journal Historique des Signaux</h2>
+          <span class="card-subtitle" id="bt-log-count">—</span>
+        </div>
+        <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Signal</th>
+                <th class="num">Prix</th>
+                <th class="num">Score</th>
+                <th class="num">Fwd +5j</th>
+                <th class="num">Fwd +10j</th>
+                <th class="num">Fwd +20j</th>
+              </tr>
+            </thead>
+            <tbody id="bt-log-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
