@@ -17,6 +17,7 @@
   <script defer src="js/engine.js"></script>
   <script defer src="js/backtest.js"></script>
   <script defer src="js/models.js"></script>
+  <script defer src="js/quant-v3.js"></script>
   <script defer src="js/demo-data.js"></script>
   <script defer src="js/parser.js"></script>
   <script defer src="js/bbg-snapshot.js"></script>
@@ -36,11 +37,11 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-mark">FG</div>
+        <div class="brand-mark">Q3</div>
         <div>
           <h1>Market Timing Screener — US &amp; Europe</h1>
           <div class="brand-sub">
-            <span>CTA Systématiques, Régime Vol/Crédit &amp; Fear/Greed</span>
+            <span>Quant V3 (Taux, Crédit, Turbulence GICS &amp; Pente Vol) · CTA · Fear/Greed</span>
             <span class="source-pill">
               <span id="source-dot" class="source-dot"></span>
               <span id="source-label">Chargement…</span>
@@ -58,7 +59,7 @@
           Template Bloomberg (.xlsx)
         </a>
         <button type="button" id="btn-snapshot" class="btn btn-dark">
-          Bloomberg Figé (2024–2026)
+          Bloomberg Réel (2021–2026)
         </button>
         <button type="button" id="btn-demo" class="btn btn-dark">
           Mode Démo
@@ -71,9 +72,10 @@
   <nav class="nav-bar" aria-label="Vues principales">
     <div class="nav-inner">
       <div class="tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="cta" role="tab">Labo CTA &amp; Régimes (V2)</button>
-        <button type="button" class="tab-btn" data-tab="screener" role="tab">Synthèse &amp; Screener</button>
-        <button type="button" class="tab-btn" data-tab="heatmap" role="tab">Heatmap Secteurs GICS</button>
+        <button type="button" class="tab-btn active" data-tab="v3" role="tab">Quant V3 (2022–2026)</button>
+        <button type="button" class="tab-btn" data-tab="cta" role="tab">Labo CTA &amp; Seuils</button>
+        <button type="button" class="tab-btn" data-tab="screener" role="tab">Screener &amp; Synthèse</button>
+        <button type="button" class="tab-btn" data-tab="heatmap" role="tab">Heatmap GICS</button>
         <button type="button" class="tab-btn" data-tab="detail" role="tab">Analyse Détaillée</button>
         <button type="button" class="tab-btn" data-tab="backtest" role="tab">Backtest V1</button>
       </div>
@@ -88,8 +90,90 @@
       <button type="button" id="status-close" class="btn btn-sm">Fermer</button>
     </div>
 
+    <!-- VIEW V3: Moteur Quant Institutionnel (2022–2026) -->
+    <section id="view-v3" class="view-section active">
+      <div class="toolbar">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <label for="v3-asset-select" style="font-weight:600;font-size:13px;">Indice analysé :</label>
+          <select id="v3-asset-select" class="input-select"></select>
+          <label for="v3-cost-bps" style="font-size:12.5px;color:var(--text-secondary);">Frais :</label>
+          <select id="v3-cost-bps" class="input-select mono">
+            <option value="0">0 bps</option>
+            <option value="5" selected>5 bps (futures)</option>
+            <option value="15">15 bps (ETF)</option>
+          </select>
+        </div>
+        <button type="button" id="btn-export-v3-audit" class="btn btn-primary btn-sm">
+          Exporter Audit Jour par Jour (.csv pour Excel)
+        </button>
+      </div>
+
+      <div id="v3-kpi-grid" class="kpi-grid"></div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px;" class="cta-charts-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Performance Cumulée V3 (depuis 01/01/2022, nette de frais)</h2>
+              <div class="card-subtitle">Mêmes règles exactes US &amp; Europe · Zéro look-ahead bias (signal J-1 appliqué à J)</div>
+            </div>
+          </div>
+          <div class="chart-box-lg">
+            <canvas id="chart-v3-equity"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Exposition V3, Stress Macro &amp; Corrélation 11 Secteurs GICS</h2>
+              <div class="card-subtitle">Traçabilité visuelle de chaque phase de dé-risquage (2022 taux, 2025 tarifs, etc.)</div>
+            </div>
+          </div>
+          <div class="chart-box-lg">
+            <canvas id="chart-v3-diag"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;" class="cta-charts-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Performance Année par Année (2022–2026)</h2>
+              <div class="card-subtitle">Validation multi-régimes : Bear Market 2022, Bull 2023–2024, Choc 2025, 2026</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Année</th>
+                  <th class="num">Buy &amp; Hold</th>
+                  <th class="num">V3 Long-Only</th>
+                  <th class="num">Alpha LO</th>
+                  <th class="num">V3 Overlay</th>
+                </tr>
+              </thead>
+              <tbody id="v3-yearly-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Audit Transparent du Signal du Jour (100 % vérifiable)</h2>
+              <div class="card-subtitle mono" id="v3-latest-date">—</div>
+            </div>
+          </div>
+          <div id="v3-latest-audit"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- VIEW 0: Labo CTA & Régimes (V2 Institutionnelle) -->
-    <section id="view-cta" class="view-section active">
+    <section id="view-cta" class="view-section">
       <div class="toolbar">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
           <label for="cta-asset-select" style="font-weight:600;font-size:13px;">Indice / Secteur analysé :</label>

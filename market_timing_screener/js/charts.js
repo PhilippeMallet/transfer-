@@ -419,6 +419,135 @@
     });
   }
 
+  function renderV3EquityChart(canvasId, v3Res) {
+    destroyChart(canvasId);
+    const el = document.getElementById(canvasId);
+    if (!el || typeof Chart === 'undefined') return;
+    const bt = v3Res.backtest;
+
+    const opts = commonOptions();
+    opts.scales = {
+      x: {
+        grid: { display: false },
+        ticks: { color: '#64748b', maxTicksLimit: 10, font: { family: "'JetBrains Mono', monospace", size: 10 } },
+      },
+      y: {
+        position: 'right',
+        grid: { color: 'rgba(148, 163, 184, 0.16)' },
+        ticks: {
+          color: '#64748b',
+          font: { family: "'JetBrains Mono', monospace", size: 10 },
+          callback: (v) => v.toFixed(0),
+        },
+      },
+    };
+
+    instances[canvasId] = new Chart(el.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: bt.dates,
+        datasets: [
+          {
+            label: 'Quant V3 Long-Only (15%–100%, net frais)',
+            data: bt.curves.v3LO,
+            borderColor: '#059669',
+            borderWidth: 2.5,
+            pointRadius: 0,
+            tension: 0.1,
+          },
+          {
+            label: 'Quant V3 Overlay (-30%..120%, net frais)',
+            data: bt.curves.v3OV,
+            borderColor: '#1d4ed8',
+            borderWidth: 1.9,
+            borderDash: [4, 3],
+            pointRadius: 0,
+            tension: 0.1,
+          },
+          {
+            label: 'Buy & Hold Indice',
+            data: bt.curves.buyHold,
+            borderColor: '#475569',
+            borderWidth: 1.6,
+            pointRadius: 0,
+            tension: 0.1,
+          },
+        ],
+      },
+      options: opts,
+    });
+  }
+
+  function renderV3DiagnosticsChart(canvasId, v3Res) {
+    destroyChart(canvasId);
+    const el = document.getElementById(canvasId);
+    if (!el || typeof Chart === 'undefined') return;
+
+    const btStart = v3Res.backtest.startDate;
+    const idx0 = Math.max(0, v3Res.dates.findIndex((d) => d >= btStart));
+    const dates = v3Res.dates.slice(idx0);
+    const exp = v3Res.expLO.slice(idx0);
+    const stress = v3Res.stressIndex.slice(idx0);
+    const corrPct = v3Res.avgCorr.slice(idx0).map((v) => (v != null ? v * 100 : null));
+
+    const opts = commonOptions();
+    opts.scales = {
+      x: {
+        grid: { display: false },
+        ticks: { color: '#64748b', maxTicksLimit: 10, font: { family: "'JetBrains Mono', monospace", size: 10 } },
+      },
+      y: {
+        min: 0,
+        max: 110,
+        position: 'right',
+        grid: { color: 'rgba(148, 163, 184, 0.16)' },
+        ticks: {
+          stepSize: 25,
+          color: '#64748b',
+          font: { family: "'JetBrains Mono', monospace", size: 10 },
+          callback: (v) => v + '%',
+        },
+      },
+    };
+
+    instances[canvasId] = new Chart(el.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: dates,
+        datasets: [
+          {
+            label: 'Exposition V3 Long-Only (%)',
+            data: exp,
+            borderColor: '#059669',
+            backgroundColor: 'rgba(5, 150, 105, 0.08)',
+            borderWidth: 2,
+            pointRadius: 0,
+            fill: true,
+            stepped: true,
+          },
+          {
+            label: 'Indice de Stress Macro+Turbulence (%)',
+            data: stress,
+            borderColor: '#dc2626',
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.15,
+          },
+          {
+            label: 'Corrélation Moy. 11 Secteurs GICS (%)',
+            data: corrPct,
+            borderColor: '#d97706',
+            borderWidth: 1.3,
+            borderDash: [3, 3],
+            pointRadius: 0,
+            tension: 0.15,
+          },
+        ],
+      },
+      options: opts,
+    });
+  }
+
   root.MTS = root.MTS || {};
   root.MTS.Charts = {
     renderPriceChart,
@@ -426,6 +555,8 @@
     renderEquityChart,
     renderCtaPosChart,
     renderHorseRaceChart,
+    renderV3EquityChart,
+    renderV3DiagnosticsChart,
     destroyChart,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
