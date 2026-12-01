@@ -16,6 +16,7 @@
   <script defer src="js/config.js"></script>
   <script defer src="js/engine.js"></script>
   <script defer src="js/backtest.js"></script>
+  <script defer src="js/models.js"></script>
   <script defer src="js/demo-data.js"></script>
   <script defer src="js/parser.js"></script>
   <script defer src="js/bbg-snapshot.js"></script>
@@ -39,7 +40,7 @@
         <div>
           <h1>Market Timing Screener — US &amp; Europe</h1>
           <div class="brand-sub">
-            <span>Indicateur contrarien court terme 0–100 (5 piliers)</span>
+            <span>CTA Systématiques, Régime Vol/Crédit &amp; Fear/Greed</span>
             <span class="source-pill">
               <span id="source-dot" class="source-dot"></span>
               <span id="source-label">Chargement…</span>
@@ -70,10 +71,11 @@
   <nav class="nav-bar" aria-label="Vues principales">
     <div class="nav-inner">
       <div class="tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="screener" role="tab">Synthèse &amp; Screener</button>
+        <button type="button" class="tab-btn active" data-tab="cta" role="tab">Labo CTA &amp; Régimes (V2)</button>
+        <button type="button" class="tab-btn" data-tab="screener" role="tab">Synthèse &amp; Screener</button>
         <button type="button" class="tab-btn" data-tab="heatmap" role="tab">Heatmap Secteurs GICS</button>
         <button type="button" class="tab-btn" data-tab="detail" role="tab">Analyse Détaillée</button>
-        <button type="button" class="tab-btn" data-tab="backtest" role="tab">Backtest Historique</button>
+        <button type="button" class="tab-btn" data-tab="backtest" role="tab">Backtest V1</button>
       </div>
       <div class="date-meta mono" id="header-date-meta">—</div>
     </div>
@@ -86,8 +88,84 @@
       <button type="button" id="status-close" class="btn btn-sm">Fermer</button>
     </div>
 
+    <!-- VIEW 0: Labo CTA & Régimes (V2 Institutionnelle) -->
+    <section id="view-cta" class="view-section active">
+      <div class="toolbar">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <label for="cta-asset-select" style="font-weight:600;font-size:13px;">Indice / Secteur analysé :</label>
+          <select id="cta-asset-select" class="input-select"></select>
+          <label for="cta-cost-bps" style="font-size:12.5px;color:var(--text-secondary);">Frais par rotation (bps) :</label>
+          <select id="cta-cost-bps" class="input-select mono">
+            <option value="0">0 bps (brut)</option>
+            <option value="5" selected>5 bps (futures)</option>
+            <option value="15">15 bps (ETF / cash)</option>
+          </select>
+        </div>
+        <div class="card-subtitle">Comparaison honnête hors-warmup, sans look-ahead bias et nette de coûts de transaction</div>
+      </div>
+
+      <!-- KPI Horse-Race 4 colonnes -->
+      <div id="cta-kpi-grid" class="kpi-grid"></div>
+
+      <!-- Horse-Race Equity Chart + CTA Net Positioning Chart -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px;" class="cta-charts-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Duel des Modèles — Courbes d'Équité (Base 100, nettes de frais)</h2>
+              <div class="card-subtitle">Modèle 1 (CTA+Régime Vol/Crédit) vs Modèle 2 (Flux CTA &amp; Squeeze) vs Buy &amp; Hold vs V1</div>
+            </div>
+          </div>
+          <div class="chart-box-lg">
+            <canvas id="chart-horse-race"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Positionnement Estimé des CTA Systématiques (-100% à +100%)</h2>
+              <div class="card-subtitle">4 poches de tendance (20j / 50j / 100j / 200j) ajustées de la volatilité réalisée 20j</div>
+            </div>
+          </div>
+          <div class="chart-box-lg">
+            <canvas id="chart-cta-pos"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- CTA Trigger Levels Table across Flagship Indices & Sectors -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Radar des Seuils de Bascule CTA (Niveaux Exacts pour Demain) &amp; Positionnement</h2>
+            <div class="card-subtitle">Niveaux de clôture exacts où les poches CTA (CT 20j, MT 50j, LT 100j, Séculaire 200j) basculent d'acheteur à vendeur (et inversement). Cliquez sur une ligne pour charger son backtest ci-dessus.</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="cta-triggers-table">
+            <thead>
+              <tr>
+                <th>Indice / Secteur</th>
+                <th class="num">Dernier</th>
+                <th class="num">Pos. Net CTA</th>
+                <th class="num">Δ CTA 5j</th>
+                <th>Modèle 1 (CTA + Régime)</th>
+                <th>Modèle 2 (Flux CTA)</th>
+                <th class="num">Seuil CT (20j)</th>
+                <th class="num">Seuil MT (50j)</th>
+                <th class="num">Seuil LT (100j)</th>
+                <th class="num">Seuil 200j</th>
+              </tr>
+            </thead>
+            <tbody id="cta-triggers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- VIEW 1: Synthèse & Screener -->
-    <section id="view-screener" class="view-section active">
+    <section id="view-screener" class="view-section">
       <div id="flagship-grid" class="flagship-grid"></div>
 
       <div class="card">

@@ -6,6 +6,7 @@
   const Config = MTS.Config;
   const Engine = MTS.Engine;
   const Backtest = MTS.Backtest;
+  const Models = MTS.Models;
   const Demo = MTS.Demo;
   const Parser = MTS.Parser;
   const Charts = MTS.Charts;
@@ -13,11 +14,14 @@
   const state = {
     dataset: null,
     results: {},
+    modelResults: {},
     params: JSON.parse(JSON.stringify(Config.DEFAULT_PARAMS)),
-    activeTab: 'screener',
+    activeTab: 'cta',
     regionFilter: 'ALL',
     sortKey: 'score',
     sortDir: 'asc',
+    ctaAssetId: 'SPX',
+    txCostBps: 5,
     selectedAssetId: 'SPX',
     detailRange: 252,
     btAssetId: 'SPX',
@@ -66,7 +70,22 @@
 
   function recompute() {
     state.results = Engine.computeAll(Config.UNIVERSE, state.dataset, state.params);
+    state.modelResults = {};
+    if (Models) {
+      for (const id of Object.keys(state.results)) {
+        state.modelResults[id] = Models.computeInstitutionalModels(
+          state.results[id],
+          state.dataset,
+          Engine,
+          Backtest,
+          { txCostBps: state.txCostBps }
+        );
+      }
+    }
     const availableIds = Object.keys(state.results);
+    if (availableIds.length && !state.results[state.ctaAssetId]) {
+      state.ctaAssetId = availableIds[0];
+    }
     if (availableIds.length && !state.results[state.selectedAssetId]) {
       state.selectedAssetId = availableIds[0];
     }
@@ -289,10 +308,12 @@
 
   function populateSelects() {
     const selects = [
+      { el: document.getElementById('cta-asset-select'), current: state.ctaAssetId },
       { el: document.getElementById('detail-asset-select'), current: state.selectedAssetId },
       { el: document.getElementById('bt-asset-select'), current: state.btAssetId },
     ];
     for (const { el, current } of selects) {
+      if (!el) continue;
       el.innerHTML = '';
       for (const a of Config.UNIVERSE) {
         if (!state.results[a.id]) continue;
@@ -428,9 +449,104 @@
     }
   }
 
+  function fmtTriggerCell(trig) {
+    if (!trig || trig.level == null) return '<span class="mono" style="color:var(--text-muted)">—</span>';
+    const d = trig.distPct;
+    const cls = trig.status === 'LONG' ? 'pos' : 'neg';
+    const arrow = trig.status === 'LONG' ? '▲' : '▼';
+    return `<div class="mono" style="font-weight:600;">${fmtNum(trig.level, 2)}</div><div class="mono ${cls}" style="font-size:11px;">${arrow} ${fmtPct(d, 2)}</div>`;
+  }
+
+  function renderCtaLab() {
+    if (!Models) return;
+    const mRes = state.modelResults[state.ctaAssetId];
+    if (!mRes) return;
+
+    const hr = mRes.horseRace;
+    const stBH = hr.stats.buyHold;
+    const stM1 = hr.stats.ctaRegime;
+    const stM2 = hr.stats.ctaFlows;
+    const stV1 = hr.stats.fgV1;
+
+    const kpiGrid = document.getElementById('cta-kpi-grid');
+    if (kpiGrid) {
+      kpiGrid.innerHTML = `
+        <div class="kpi-card" style="border-top:3px solid #059669;">
+          <div class="kpi-label">Modèle 1 · CTA + Régime Vol/Crédit</div>
+          <div class="kpi-value mono ${stM1.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stM1.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">Sharpe <strong>${fmtNum(stM1.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stM1.maxDD, 1)}</strong> · ${stM1.trades} rot.</div>
+        </div>
+        <div class="kpi-card" style="border-top:3px solid #1d4ed8;">
+          <div class="kpi-label">Modèle 2 · Flux CTA &amp; Squeeze</div>
+          <div class="kpi-value mono ${stM2.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stM2.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">Sharpe <strong>${fmtNum(stM2.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stM2.maxDD, 1)}</strong> · ${stM2.trades} rot.</div>
+        </div>
+        <div class="kpi-card" style="border-top:3px solid #475569;">
+          <div class="kpi-label">Benchmark · Buy &amp; Hold (${mRes.asset.id})</div>
+          <div class="kpi-value mono ${stBH.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stBH.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">Sharpe <strong>${fmtNum(stBH.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stBH.maxDD, 1)}</strong></div>
+        </div>
+        <div class="kpi-card" style="border-top:3px solid #dc2626;">
+          <div class="kpi-label">Référence V1 · Fear &amp; Greed Pur</div>
+          <div class="kpi-value mono ${stV1.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stV1.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">Sharpe <strong>${fmtNum(stV1.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stV1.maxDD, 1)}</strong> · ${stV1.trades} rot.</div>
+        </div>
+      `;
+    }
+
+    // Trigger radar table across all universe assets
+    const tbody = document.getElementById('cta-triggers-tbody');
+    if (tbody) {
+      tbody.innerHTML = '';
+      for (const a of Config.UNIVERSE) {
+        const mr = state.modelResults[a.id];
+        if (!mr || !mr.ctaSnapshot) continue;
+        const snap = mr.ctaSnapshot;
+        const m1Meta = Models.getRegimeStateMeta(snap.stateRegime);
+        const m2Meta = Models.getFlowStateMeta(snap.stateFlows);
+        const posCls = snap.ctaNetPos >= 15 ? 'pos' : (snap.ctaNetPos <= -15 ? 'neg' : '');
+
+        const tr = document.createElement('tr');
+        if (a.id === state.ctaAssetId) {
+          tr.style.background = '#eff6ff';
+        }
+        tr.innerHTML = `
+          <td>
+            <span class="region-tag ${a.region.toLowerCase()}">${a.region}</span>
+            <strong>${a.name}</strong>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${a.ticker}</div>
+          </td>
+          <td class="num mono">${fmtNum(snap.price, 2)}</td>
+          <td class="num mono ${posCls}" style="font-weight:700;font-size:14px;">${fmtPct(snap.ctaNetPos, 0)}</td>
+          <td class="num mono ${(snap.ctaDelta5d || 0) >= 0 ? 'pos' : 'neg'}">${snap.ctaDelta5d != null ? fmtPct(snap.ctaDelta5d, 0) : '—'}</td>
+          <td><span class="badge ${m1Meta.cls}">${m1Meta.short}</span></td>
+          <td><span class="badge ${m2Meta.cls}">${m2Meta.short}</span></td>
+          <td class="num">${fmtTriggerCell(snap.triggers.short20)}</td>
+          <td class="num">${fmtTriggerCell(snap.triggers.med50)}</td>
+          <td class="num">${fmtTriggerCell(snap.triggers.long100)}</td>
+          <td class="num">${fmtTriggerCell(snap.triggers.secular200)}</td>
+        `;
+        tr.addEventListener('click', () => {
+          state.ctaAssetId = a.id;
+          const sel = document.getElementById('cta-asset-select');
+          if (sel) sel.value = a.id;
+          renderCtaLab();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        tbody.appendChild(tr);
+      }
+    }
+
+    if (state.activeTab === 'cta') {
+      Charts.renderHorseRaceChart('chart-horse-race', hr);
+      Charts.renderCtaPosChart('chart-cta-pos', mRes, 520);
+    }
+  }
+
   function renderAll() {
     renderHeader();
     populateSelects();
+    renderCtaLab();
     renderFlagships();
     renderScreenerTable();
     renderHeatmap();
@@ -446,6 +562,7 @@
     document.querySelectorAll('.view-section').forEach((s) => {
       s.classList.toggle('active', s.id === 'view-' + tabName);
     });
+    if (tabName === 'cta') renderCtaLab();
     if (tabName === 'detail') renderDetail();
     if (tabName === 'backtest') renderBacktest();
   }
@@ -571,6 +688,21 @@
         renderScreenerTable();
       });
     });
+
+    const ctaSelect = document.getElementById('cta-asset-select');
+    if (ctaSelect) {
+      ctaSelect.addEventListener('change', (e) => {
+        state.ctaAssetId = e.target.value;
+        renderCtaLab();
+      });
+    }
+    const ctaCost = document.getElementById('cta-cost-bps');
+    if (ctaCost) {
+      ctaCost.addEventListener('change', (e) => {
+        state.txCostBps = Number(e.target.value);
+        recompute();
+      });
+    }
 
     // Detail controls
     document.getElementById('detail-asset-select').addEventListener('change', (e) => {
