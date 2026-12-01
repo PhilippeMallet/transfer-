@@ -57,9 +57,14 @@
 
   const MACRO_SERIES = [
     { key: 'VIX', name: 'CBOE VIX (Vol. implicite US)', ticker: 'VIX Index', region: 'US', role: 'vol' },
+    { key: 'VIX3M', name: 'CBOE VIX 3M (Pente courbe de vol US)', ticker: 'VIX3M Index', region: 'US', role: 'vol_term' },
     { key: 'V2X', name: 'VSTOXX (Vol. implicite Europe)', ticker: 'V2X Index', region: 'EU', role: 'vol' },
     { key: 'US_HY_OAS', name: 'US High Yield OAS', ticker: 'LF98OAS Index', region: 'US', role: 'credit' },
     { key: 'EU_HY_OAS', name: 'Europe High Yield OAS', ticker: 'LP01OAS Index', region: 'EU', role: 'credit' },
+    { key: 'SPW', name: 'S&P 500 Equal-Weight', ticker: 'SPW Index', region: 'US', role: 'leadership' },
+    { key: 'SKEW', name: 'CBOE Skew Index', ticker: 'SKEW Index', region: 'US', role: 'skew' },
+    { key: 'US10Y', name: 'US Treasury 10Y Yield', ticker: 'USGG10YR Index', region: 'US', role: 'rates' },
+    { key: 'DE10Y', name: 'Bund 10Y Yield', ticker: 'GTDEM10Y Govt', region: 'EU', role: 'rates' },
   ];
 
   const DEFAULT_PARAMS = {
@@ -102,7 +107,7 @@
     for (const m of MACRO_SERIES) {
       map[normalizeHeader(m.key)] = m.key;
       map[normalizeHeader(m.ticker)] = m.key;
-      map[normalizeHeader(m.ticker.replace(/\s+INDEX$/i, ''))] = m.key;
+      map[normalizeHeader(m.ticker.replace(/\s+(INDEX|GOVT)$/i, ''))] = m.key;
     }
     // Common Bloomberg aliases
     map['SPX'] = 'SPX';
@@ -114,12 +119,17 @@
     map['STOXX EUROPE 600'] = 'SXXP';
     map['STOXX 600'] = 'SXXP';
     map['VIX'] = 'VIX';
+    map['VIX3M'] = 'VIX3M';
     map['V2X'] = 'V2X';
     map['VSTOXX'] = 'V2X';
     map['LF98OAS'] = 'US_HY_OAS';
     map['CDX HY'] = 'US_HY_OAS';
     map['LP01OAS'] = 'EU_HY_OAS';
     map['ITRAXX XOVER'] = 'EU_HY_OAS';
+    map['SPW'] = 'SPW';
+    map['SKEW'] = 'SKEW';
+    map['USGG10YR'] = 'US10Y';
+    map['GTDEM10Y'] = 'DE10Y';
     map['MXEU0RE INDEX'] = 'EU_RE';
     map['MXEU0RE'] = 'EU_RE';
     return map;
