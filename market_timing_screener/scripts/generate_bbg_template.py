@@ -50,10 +50,15 @@ PRICE_TICKERS = [
 ]
 
 MACRO_TICKERS = [
-    ("VIX Index", "CBOE VIX (Vol. implicite US)", "US"),
+    ("VIX Index", "CBOE VIX (Vol. implicite 1M US)", "US"),
+    ("VIX3M Index", "CBOE VIX 3M (Pente courbe de vol US : VIX/VIX3M)", "US"),
     ("V2X Index", "VSTOXX (Vol. implicite Europe)", "EU"),
     ("LF98OAS Index", "US High Yield OAS (Crédit US)", "US"),
     ("LP01OAS Index", "Europe High Yield OAS (Crédit EU)", "EU"),
+    ("SPW Index", "S&P 500 Equal-Weight (Leadership SPW/SPX)", "US"),
+    ("SKEW Index", "CBOE Skew Index (Tail-Risk options US)", "US"),
+    ("USGG10YR Index", "US Treasury 10Y Yield (Choc taux US)", "US"),
+    ("GTDEM10Y Govt", "Bund 10Y Yield (Choc taux Europe)", "EU"),
 ]
 
 BREADTH_COLS = [
@@ -143,8 +148,8 @@ def generate_template(out_path: Path = OUT_PATH) -> Path:
         )],
         4: [
             (1, "Date de début historique :", 0),
-            (2, "2024-01-01", 3),
-            (3, "Modifiable (Days=W garantit l'alignement calendaire exact US/Europe)", 0),
+            (2, "2021-01-01", 3),
+            (3, "1 an de chauffe inclus -> Backtest complet dès le 01/01/2022 (Days=W)", 0),
         ],
         6: [
             (1, "Ticker Bloomberg", 1),
