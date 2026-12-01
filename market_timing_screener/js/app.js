@@ -7,6 +7,7 @@
   const Engine = MTS.Engine;
   const Backtest = MTS.Backtest;
   const Models = MTS.Models;
+  const QuantV3 = MTS.QuantV3;
   const Demo = MTS.Demo;
   const Parser = MTS.Parser;
   const Charts = MTS.Charts;
@@ -15,11 +16,13 @@
     dataset: null,
     results: {},
     modelResults: {},
+    v3Results: {},
     params: JSON.parse(JSON.stringify(Config.DEFAULT_PARAMS)),
-    activeTab: 'cta',
+    activeTab: 'v3',
     regionFilter: 'ALL',
     sortKey: 'score',
     sortDir: 'asc',
+    v3AssetId: 'SPX',
     ctaAssetId: 'SPX',
     txCostBps: 5,
     selectedAssetId: 'SPX',
@@ -71,8 +74,15 @@
   function recompute() {
     state.results = Engine.computeAll(Config.UNIVERSE, state.dataset, state.params);
     state.modelResults = {};
-    if (Models) {
-      for (const id of Object.keys(state.results)) {
+    state.v3Results = {};
+
+    const sysCache = QuantV3 ? {
+      US: QuantV3.computeRegionalSystemicRisk('US', state.dataset, Config),
+      EU: QuantV3.computeRegionalSystemicRisk('EU', state.dataset, Config),
+    } : null;
+
+    for (const id of Object.keys(state.results)) {
+      if (Models) {
         state.modelResults[id] = Models.computeInstitutionalModels(
           state.results[id],
           state.dataset,
@@ -81,8 +91,21 @@
           { txCostBps: state.txCostBps }
         );
       }
+      if (QuantV3) {
+        state.v3Results[id] = QuantV3.computeV3(
+          state.results[id],
+          state.dataset,
+          Config,
+          Engine,
+          Backtest,
+          { startDate: '2022-01-01', txCostBps: state.txCostBps, systemicCache: sysCache }
+        );
+      }
     }
     const availableIds = Object.keys(state.results);
+    if (availableIds.length && !state.results[state.v3AssetId]) {
+      state.v3AssetId = availableIds[0];
+    }
     if (availableIds.length && !state.results[state.ctaAssetId]) {
       state.ctaAssetId = availableIds[0];
     }
@@ -308,6 +331,7 @@
 
   function populateSelects() {
     const selects = [
+      { el: document.getElementById('v3-asset-select'), current: state.v3AssetId },
       { el: document.getElementById('cta-asset-select'), current: state.ctaAssetId },
       { el: document.getElementById('detail-asset-select'), current: state.selectedAssetId },
       { el: document.getElementById('bt-asset-select'), current: state.btAssetId },
@@ -543,9 +567,122 @@
     }
   }
 
+  function renderV3() {
+    if (!QuantV3) return;
+    const v3 = state.v3Results[state.v3AssetId];
+    if (!v3) return;
+
+    const bt = v3.backtest;
+    const stBH = bt.stats.buyHold;
+    const stLO = bt.stats.v3LO;
+    const stOV = bt.stats.v3OV;
+    const lat = v3.latest;
+
+    const kpiGrid = document.getElementById('v3-kpi-grid');
+    if (kpiGrid) {
+      const alphaLO = (stLO.totalReturn || 0) - (stBH.totalReturn || 0);
+      kpiGrid.innerHTML = `
+        <div class="kpi-card" style="border-top:3px solid #059669;">
+          <div class="kpi-label">Quant V3 Long-Only (${bt.startDate.slice(0, 4)}–${bt.endDate.slice(0, 4)})</div>
+          <div class="kpi-value mono ${stLO.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stLO.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">Alpha <strong>${fmtPct(alphaLO, 1)}</strong> · Sharpe <strong>${fmtNum(stLO.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stLO.maxDD, 1)}</strong></div>
+        </div>
+        <div class="kpi-card" style="border-top:3px solid #1d4ed8;">
+          <div class="kpi-label">Quant V3 Overlay (-30%..120%)</div>
+          <div class="kpi-value mono ${stOV.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stOV.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">CAGR <strong>${fmtPct(stOV.cagr, 1)}</strong> · Sharpe <strong>${fmtNum(stOV.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stOV.maxDD, 1)}</strong></div>
+        </div>
+        <div class="kpi-card" style="border-top:3px solid #475569;">
+          <div class="kpi-label">Benchmark Buy &amp; Hold (${v3.asset.id})</div>
+          <div class="kpi-value mono ${stBH.totalReturn >= 0 ? 'pos' : 'neg'}">${fmtPct(stBH.totalReturn, 1)}</div>
+          <div class="kpi-sub mono">CAGR <strong>${fmtPct(stBH.cagr, 1)}</strong> · Sharpe <strong>${fmtNum(stBH.sharpe, 2)}</strong> · MaxDD <strong>${fmtPct(stBH.maxDD, 1)}</strong></div>
+        </div>
+        <div class="kpi-card" style="border-top:3px solid #0f172a;">
+          <div class="kpi-label">Exposition Cible Aujourd'hui (${lat.date})</div>
+          <div class="kpi-value mono" style="color:${lat.expLO >= 80 ? '#059669' : (lat.expLO <= 50 ? '#dc2626' : '#d97706')}">${lat.expLO != null ? lat.expLO.toFixed(0) + '%' : '—'}</div>
+          <div class="kpi-sub mono">Overlay <strong>${lat.expOV != null ? lat.expOV.toFixed(0) + '%' : '—'}</strong> · Turn. <strong>${fmtNum(stLO.annualTurnover, 1)}x/an</strong></div>
+        </div>
+      `;
+    }
+
+    const yrBody = document.getElementById('v3-yearly-tbody');
+    if (yrBody) {
+      yrBody.innerHTML = '';
+      for (const y of bt.yearlyReturns) {
+        const alpha = y.lo - y.bh;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="mono" style="font-weight:700;">${y.year}</td>
+          <td class="num mono ${y.bh >= 0 ? 'pos' : 'neg'}">${fmtPct(y.bh, 1)}</td>
+          <td class="num mono ${y.lo >= 0 ? 'pos' : 'neg'}" style="font-weight:700;">${fmtPct(y.lo, 1)}</td>
+          <td class="num mono ${alpha >= 0 ? 'pos' : 'neg'}">${fmtPct(alpha, 1)}</td>
+          <td class="num mono ${y.ov >= 0 ? 'pos' : 'neg'}">${fmtPct(y.ov, 1)}</td>
+        `;
+        yrBody.appendChild(tr);
+      }
+    }
+
+    const dateEl = document.getElementById('v3-latest-date');
+    if (dateEl) dateEl.textContent = `${v3.asset.ticker} · ${lat.date} · Prix ${fmtNum(lat.price, 2)}`;
+
+    const auditEl = document.getElementById('v3-latest-audit');
+    if (auditEl) {
+      const bd = lat.breakdown;
+      auditEl.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Facteur Quantitatif V3</th>
+              <th class="num">Valeur brute</th>
+              <th class="num">Impact Expo</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Base Long-Only</strong></td>
+              <td class="num mono">Portefeuille Actions</td>
+              <td class="num mono pos" style="font-weight:700;">+100%</td>
+            </tr>
+            <tr>
+              <td><strong>Choc de Taux 10Y (Δ 20j)</strong><div style="font-size:11px;color:var(--text-muted);">Pénalité si &gt; +20 bps (max -65% à +55 bps)</div></td>
+              <td class="num mono">${lat.rateChg20Bps != null ? (lat.rateChg20Bps >= 0 ? '+' : '') + lat.rateChg20Bps.toFixed(0) + ' bps' : '—'}</td>
+              <td class="num mono ${bd.ratePen > 0 ? 'neg' : ''}">${bd.ratePen > 0 ? '-' + bd.ratePen.toFixed(0) + '%' : '0%'}</td>
+            </tr>
+            <tr>
+              <td><strong>Stress Crédit HY (vs MM20)</strong><div style="font-size:11px;color:var(--text-muted);">Pénalité si &gt; +10 bps (max -45% à +50 bps)</div></td>
+              <td class="num mono">${lat.hySpreadBps != null ? (lat.hySpreadBps >= 0 ? '+' : '') + lat.hySpreadBps.toFixed(0) + ' bps' : '—'}</td>
+              <td class="num mono ${bd.creditPen > 0 ? 'neg' : ''}">${bd.creditPen > 0 ? '-' + bd.creditPen.toFixed(0) + '%' : '0%'}</td>
+            </tr>
+            <tr>
+              <td><strong>Turbulence Mahalanobis (11 GICS)</strong><div style="font-size:11px;color:var(--text-muted);">Pénalité si d5j &gt; 2,2 · Corr. moy. = ${lat.avgCorr != null ? (lat.avgCorr * 100).toFixed(0) + '%' : '—'}</div></td>
+              <td class="num mono">${lat.turbulence != null ? lat.turbulence.toFixed(2) : '—'}</td>
+              <td class="num mono ${bd.turbPen > 0 ? 'neg' : ''}">${bd.turbPen > 0 ? '-' + bd.turbPen.toFixed(0) + '%' : '0%'}</td>
+            </tr>
+            <tr>
+              <td><strong>Rebond Capitulation / Backwardation</strong><div style="font-size:11px;color:var(--text-muted);">Pente Vol = ${lat.volSlope != null ? lat.volSlope.toFixed(3) : '—'} · VRP = ${lat.vrp != null ? fmtNum(lat.vrp, 1) : '—'}</div></td>
+              <td class="num mono">${lat.volSlope != null && lat.volSlope > 1.02 ? 'Inversée' : 'Contango'}</td>
+              <td class="num mono ${bd.capBoost > 0 ? 'pos' : ''}">${bd.capBoost > 0 ? '+' + bd.capBoost.toFixed(0) + '%' : '0%'}</td>
+            </tr>
+            <tr style="background:#f8fafc;">
+              <td><strong>EXPOSITION CIBLE V3 (paliers 10%)</strong></td>
+              <td class="num mono">EWMAC ${lat.ewmac != null ? lat.ewmac.toFixed(2) : '—'}</td>
+              <td class="num mono" style="font-weight:700;font-size:15px;">${lat.expLO != null ? lat.expLO.toFixed(0) + '%' : '—'}</td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+    }
+
+    if (state.activeTab === 'v3') {
+      Charts.renderV3EquityChart('chart-v3-equity', v3);
+      Charts.renderV3DiagnosticsChart('chart-v3-diag', v3);
+    }
+  }
+
   function renderAll() {
     renderHeader();
     populateSelects();
+    renderV3();
     renderCtaLab();
     renderFlagships();
     renderScreenerTable();
@@ -562,6 +699,7 @@
     document.querySelectorAll('.view-section').forEach((s) => {
       s.classList.toggle('active', s.id === 'view-' + tabName);
     });
+    if (tabName === 'v3') renderV3();
     if (tabName === 'cta') renderCtaLab();
     if (tabName === 'detail') renderDetail();
     if (tabName === 'backtest') renderBacktest();
@@ -688,6 +826,61 @@
         renderScreenerTable();
       });
     });
+
+    const v3Select = document.getElementById('v3-asset-select');
+    if (v3Select) {
+      v3Select.addEventListener('change', (e) => {
+        state.v3AssetId = e.target.value;
+        renderV3();
+      });
+    }
+    const v3Cost = document.getElementById('v3-cost-bps');
+    if (v3Cost) {
+      v3Cost.addEventListener('change', (e) => {
+        state.txCostBps = Number(e.target.value);
+        const ctaCostEl = document.getElementById('cta-cost-bps');
+        if (ctaCostEl) ctaCostEl.value = e.target.value;
+        recompute();
+      });
+    }
+    const btnExportV3 = document.getElementById('btn-export-v3-audit');
+    if (btnExportV3) {
+      btnExportV3.addEventListener('click', () => {
+        const v3 = state.v3Results[state.v3AssetId];
+        if (!v3) return;
+        const rows = v3.backtest.auditRows.map((r) => [
+          r.date,
+          r.price != null ? r.price.toFixed(2) : '',
+          r.rateChg20Bps != null ? r.rateChg20Bps.toFixed(1) : '',
+          r.hySpreadBps != null ? r.hySpreadBps.toFixed(1) : '',
+          r.volSlope != null ? r.volSlope.toFixed(3) : '',
+          r.vrp != null ? r.vrp.toFixed(2) : '',
+          r.avgCorr != null ? r.avgCorr.toFixed(3) : '',
+          r.turbulence != null ? r.turbulence.toFixed(2) : '',
+          r.ewmac != null ? r.ewmac.toFixed(3) : '',
+          r.ratePen.toFixed(1),
+          r.creditPen.toFixed(1),
+          r.turbPen.toFixed(1),
+          r.capBoost.toFixed(1),
+          r.expLOApplied.toFixed(0),
+          r.expOVApplied.toFixed(0),
+          r.dailyRetPct.toFixed(3),
+          r.base100BH.toFixed(2),
+          r.base100LO.toFixed(2),
+          r.base100OV.toFixed(2),
+        ]);
+        downloadCsv(
+          `audit_quant_v3_${v3.asset.id}_2022_2026.csv`,
+          [
+            'Date', 'Prix', 'Choc_Taux_20j_bps(J-1)', 'HY_vs_MM20_bps(J-1)',
+            'Pente_Vol(J-1)', 'VRP(J-1)', 'Corr_11_GICS(J-1)', 'Turbulence_Mahalanobis(J-1)',
+            'EWMAC(J-1)', 'Penalite_Taux_%', 'Penalite_Credit_%', 'Penalite_Turb_%', 'Boost_Capitulation_%',
+            'Expo_V3_LO_%', 'Expo_V3_OV_%', 'Perf_Jour_Indice_%', 'Base100_BH', 'Base100_V3_LO', 'Base100_V3_OV',
+          ],
+          rows
+        );
+      });
+    }
 
     const ctaSelect = document.getElementById('cta-asset-select');
     if (ctaSelect) {

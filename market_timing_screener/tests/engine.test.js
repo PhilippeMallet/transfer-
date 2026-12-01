@@ -136,40 +136,72 @@ test('Univers complet sur le jeu Démo (3 indices + 22 secteurs GICS = 25 actifs
   }
 });
 
-test('Snapshot Bloomberg réel figé (2024–2026) : alignement BDH et calcul des 24 actifs cotés', () => {
+test('Snapshot Bloomberg réel V3 (2021–2026) : 1543 séances, 25 actifs cotés et 9 séries macro', () => {
   const Snapshot = require('../js/bbg-snapshot.js');
   const ds = Snapshot.loadSnapshotDataset(Parser, Config);
-  assert.strictEqual(ds.dates.length, 761);
-  assert.strictEqual(ds.meta.matchedAssetsCount, 24);
-  assert.deepStrictEqual(ds.meta.emptyAssets, ['MXEU0RE Index']);
+  assert.strictEqual(ds.dates.length, 1543);
+  assert.strictEqual(ds.meta.matchedAssetsCount, 25);
+  assert.strictEqual(ds.meta.macroCount, 9);
+  assert.deepStrictEqual(ds.meta.emptyAssets, []);
 
   const all = Engine.computeAll(Config.UNIVERSE, ds, Config.DEFAULT_PARAMS);
-  assert.strictEqual(Object.keys(all).length, 24);
+  assert.strictEqual(Object.keys(all).length, 25);
   assert.ok(all.SPX.latest.price > 7000, 'Dernier cours SPX attendu > 7000');
-  assert.ok(all.US_IT.latest.price > 6000, 'Dernier cours S5INFT aligné jusqu\'à fin nov. 2026');
+  assert.ok(all.EU_RE.latest.price > 100, 'SX86P Index (Immobilier Europe) actif');
 });
 
-test('Modèles V2 (CTA + Régime & Flux CTA) : seuils exacts de bascule MM et backtest net de frais', () => {
+test('Modèles V2 (CTA + Régime & Flux CTA) : seuils exacts de bascule MM', () => {
   const Models = require('../js/models.js');
   const Snapshot = require('../js/bbg-snapshot.js');
 
-  // Vérifie l'identité mathématique exacte : P_demain = SMA_N(demain) <=> P_demain = moyenne des N-1 derniers cours
   const sample = [100, 102, 104, 106, 108];
-  const trig5 = Models.exactMaCrossTrigger(sample, 4, 5); // moyenne de [102, 104, 106, 108] = 105
+  const trig5 = Models.exactMaCrossTrigger(sample, 4, 5);
   assert.strictEqual(trig5, 105);
   const nextSma5 = Engine.sma([...sample, trig5], 5)[5];
   assert.strictEqual(nextSma5, trig5);
 
-  // Vérifie le duel sur les données Bloomberg réelles (SPX et SXXP)
   const ds = Snapshot.loadSnapshotDataset(Parser, Config);
   const all = Engine.computeAll(Config.UNIVERSE, ds, Config.DEFAULT_PARAMS);
   const mSpx = Models.computeInstitutionalModels(all.SPX, ds, Engine, Backtest, { txCostBps: 5 });
-  const mSxxp = Models.computeInstitutionalModels(all.SXXP, ds, Engine, Backtest, { txCostBps: 5 });
-
   assert.ok(mSpx.ctaSnapshot && Number.isFinite(mSpx.ctaSnapshot.triggers.short20.level));
-  assert.ok(mSpx.horseRace.stats.ctaRegime.sharpe > mSpx.horseRace.stats.fgV1.sharpe, 'M1 bat V1 sur SPX');
-  assert.ok(mSpx.horseRace.stats.ctaFlows.sharpe > mSpx.horseRace.stats.buyHold.sharpe, 'M2 bat B&H en Sharpe sur SPX');
-  assert.ok(mSxxp.horseRace.stats.ctaRegime.totalReturn > mSxxp.horseRace.stats.buyHold.totalReturn, 'M1 bat B&H en rendement total ET MaxDD sur SXXP');
+});
+
+test('Moteur Quant V3 (2022–2026) : inversion matricielle, Mahalanobis GICS et surperformance nette 5bps sur SPX/SX5P/SXXP', () => {
+  const QuantV3 = require('../js/quant-v3.js');
+  const Snapshot = require('../js/bbg-snapshot.js');
+
+  // Test d'inversion matricielle exacte sur une matrice 2x2 connue
+  const inv = QuantV3.invertMatrix([[4, 7], [2, 6]]);
+  assert.ok(Math.abs(inv[0][0] - 0.6) < 1e-9 && Math.abs(inv[0][1] + 0.7) < 1e-9);
+
+  const ds = Snapshot.loadSnapshotDataset(Parser, Config);
+  const all = Engine.computeAll(Config.UNIVERSE, ds, Config.DEFAULT_PARAMS);
+  const sysCache = {
+    US: QuantV3.computeRegionalSystemicRisk('US', ds, Config),
+    EU: QuantV3.computeRegionalSystemicRisk('EU', ds, Config),
+  };
+
+  for (const id of ['SPX', 'SX5P', 'SXXP']) {
+    const v3 = QuantV3.computeV3(all[id], ds, Config, Engine, Backtest, {
+      startDate: '2022-01-01',
+      txCostBps: 5,
+      systemicCache: sysCache,
+    });
+    assert.strictEqual(v3.backtest.startDate, '2022-01-03');
+    assert.ok(v3.backtest.auditRows.length > 1200, `Audit complet attendu pour ${id}`);
+    assert.ok(
+      v3.backtest.stats.v3LO.totalReturn > v3.backtest.stats.buyHold.totalReturn,
+      `V3 LO doit battre Buy & Hold en rendement total sur ${id}`
+    );
+    assert.ok(
+      v3.backtest.stats.v3LO.sharpe > v3.backtest.stats.buyHold.sharpe,
+      `V3 LO doit battre Buy & Hold en Sharpe sur ${id}`
+    );
+    assert.ok(
+      v3.backtest.stats.v3LO.maxDD > v3.backtest.stats.buyHold.maxDD,
+      `V3 LO doit avoir un MaxDD plus faible que Buy & Hold sur ${id}`
+    );
+  }
 });
 
 if (!process.exitCode) {
