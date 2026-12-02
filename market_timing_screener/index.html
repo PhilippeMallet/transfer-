@@ -3,45 +3,39 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Market Timing Screener — US &amp; Europe (Fear &amp; Greed Court Terme)</title>
-  <meta name="description" content="Screener contrarien court terme (0-100) sur les indices S&amp;P 500, STOXX Europe 50/600 et leurs 22 secteurs GICS avec import Excel Bloomberg et backtest historique." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>Market Timing Screener V4 — Timing CT Causal, Évitement Long-Only &amp; Anti-Cluster IA</title>
+  <meta name="description" content="Moteur quantitatif V4 sans seuil arbitraire : timing d'entrée court terme (5j/10j) causal US &amp; Europe, évitement total Long-Only (0 %–100 % Cash/Futures), Anti-Cluster IA 22 secteurs GICS et audit Excel complet." />
   <link rel="stylesheet" href="css/styles.css" />
-  <!-- Client-side Excel/CSV parsing & Charting (zero backend, data stays in browser) -->
-  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <!-- Classic scripts so index.html works both on GitHub Pages AND via file:// -->
+  <!-- Scripts classiques 100 % hors-ligne (GitHub Pages ET file://, zéro CDN Chart.js ; SheetJS chargé à la demande pour .xlsx) -->
   <script defer src="js/config.js"></script>
-  <script defer src="js/engine.js"></script>
-  <script defer src="js/backtest.js"></script>
-  <script defer src="js/models.js"></script>
-  <script defer src="js/quant-v3.js"></script>
+  <script defer src="js/math-stats.js"></script>
+  <script defer src="js/quant-v4.js"></script>
+  <script defer src="js/csv-audit.js"></script>
   <script defer src="js/demo-data.js"></script>
   <script defer src="js/parser.js"></script>
   <script defer src="js/bbg-snapshot.js"></script>
-  <script defer src="js/charts.js"></script>
+  <script defer src="js/charts-v4.js"></script>
+  <script defer src="js/ui-v4.js"></script>
   <script defer src="js/app.js"></script>
 </head>
 <body>
-  <!-- Full-screen Drag & Drop Overlay -->
+  <!-- Zone Glisser-Déposer Plein Écran -->
   <div id="drag-overlay" class="drag-overlay" aria-hidden="true">
     <div class="drag-overlay-box">
-      <h2>Déposez votre export Bloomberg (.xlsx / .csv)</h2>
-      <p>Les données restent 100 % locales dans votre navigateur — aucun envoi réseau.</p>
+      <h2>Déposez votre export Bloomberg (.csv ou .xlsx)</h2>
+      <p>Traitement 100 % local dans votre navigateur — aucune donnée n'est envoyée sur un serveur.</p>
     </div>
   </div>
 
-  <!-- Top Header -->
+  <!-- Barre Supérieure -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-mark">Q3</div>
+        <div class="brand-mark">V4</div>
         <div>
-          <h1>Market Timing Screener — US &amp; Europe</h1>
+          <h1>Market Timing Screener V4 — US &amp; Europe</h1>
           <div class="brand-sub">
-            <span>Quant V3 (Taux, Crédit, Turbulence GICS &amp; Pente Vol) · CTA · Fear/Greed</span>
+            <span>Timing CT Causal (Zellner g=1) · Évitement Long-Only 0–100 % · Anti-Cluster IA</span>
             <span class="source-pill">
               <span id="source-dot" class="source-dot"></span>
               <span id="source-label">Chargement…</span>
@@ -51,9 +45,9 @@
       </div>
 
       <div class="topbar-actions">
-        <input type="file" id="file-input" accept=".xlsx,.xls,.csv" hidden />
+        <input type="file" id="file-input" accept=".csv,.xlsx,.xls" hidden />
         <button type="button" id="btn-import" class="btn btn-primary">
-          Importer Excel / CSV Bloomberg
+          Importer CSV / Excel Bloomberg
         </button>
         <a href="templates/bloomberg_template.xlsx" download="bloomberg_template.xlsx" class="btn btn-dark">
           Template Bloomberg (.xlsx)
@@ -68,94 +62,207 @@
     </div>
   </header>
 
-  <!-- Navigation Tabs -->
+  <!-- Navigation 4 Onglets FR -->
   <nav class="nav-bar" aria-label="Vues principales">
     <div class="nav-inner">
       <div class="tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="v3" role="tab">Quant V3 (2022–2026)</button>
-        <button type="button" class="tab-btn" data-tab="cta" role="tab">Labo CTA &amp; Seuils</button>
-        <button type="button" class="tab-btn" data-tab="screener" role="tab">Screener &amp; Synthèse</button>
-        <button type="button" class="tab-btn" data-tab="heatmap" role="tab">Heatmap GICS</button>
-        <button type="button" class="tab-btn" data-tab="detail" role="tab">Analyse Détaillée</button>
-        <button type="button" class="tab-btn" data-tab="backtest" role="tab">Backtest V1</button>
+        <button type="button" class="tab-btn active" data-tab="cockpit" role="tab" aria-selected="true">
+          Cockpit Décision CT
+        </button>
+        <button type="button" class="tab-btn" data-tab="backtest" role="tab" aria-selected="false">
+          Calendrier &amp; Backtest CT
+        </button>
+        <button type="button" class="tab-btn" data-tab="correlation" role="tab" aria-selected="false">
+          Corrélation IA &amp; Clusters GICS
+        </button>
+        <button type="button" class="tab-btn" data-tab="audit" role="tab" aria-selected="false">
+          Audit Formules &amp; Export Excel
+        </button>
       </div>
       <div class="date-meta mono" id="header-date-meta">—</div>
     </div>
   </nav>
 
-  <!-- Main Workspace -->
+  <!-- Bandeau Contrôles Globaux & Date Replay O(1) -->
+  <section class="control-strip" aria-label="Paramètres globaux et relecture historique">
+    <div class="control-strip-inner">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Horizon CT</span>
+        <div class="pill-group" id="ctrl-horizon">
+          <button type="button" class="pill-btn active" data-horizon="5">5 séances</button>
+          <button type="button" class="pill-btn" data-horizon="10">10 séances</button>
+        </div>
+
+        <span class="ctrl-label">Exécution</span>
+        <div class="pill-group" id="ctrl-rebalance">
+          <button type="button" class="pill-btn active" data-mode="tranche">Tranches</button>
+          <button type="button" class="pill-btn" data-mode="weekly">Hebdo</button>
+        </div>
+
+        <label for="ctrl-cost-bps" class="ctrl-label">Frais</label>
+        <select id="ctrl-cost-bps" class="input-select input-select-sm mono">
+          <option value="0">0 bps</option>
+          <option value="5" selected>5 bps</option>
+          <option value="10">10 bps</option>
+          <option value="15">15 bps</option>
+        </select>
+      </div>
+
+      <div class="replay-group">
+        <span class="ctrl-label">Séance analysée</span>
+        <button type="button" id="btn-date-prev" class="btn btn-sm btn-icon" title="Séance précédente (←)" aria-label="Séance précédente">◀</button>
+        <input type="date" id="replay-date-input" class="input-date mono" aria-label="Sélectionner une séance" />
+        <button type="button" id="btn-date-next" class="btn btn-sm btn-icon" title="Séance suivante (→)" aria-label="Séance suivante">▶</button>
+        <input type="range" id="replay-date-slider" class="replay-slider" aria-label="Curseur chronologique des séances" />
+        <span id="replay-date-display" class="replay-badge mono">—</span>
+      </div>
+    </div>
+
+    <div class="shock-strip-inner">
+      <span class="ctrl-label">Raccourcis historiques :</span>
+      <div class="shock-chips" id="shock-shortcuts">
+        <button type="button" class="shock-chip" data-replay-date="2022-06-16">Taux 2022 (16/06/2022)</button>
+        <button type="button" class="shock-chip" data-replay-date="2022-10-12">Creux 2022 (12/10/2022)</button>
+        <button type="button" class="shock-chip" data-replay-date="2024-08-05">Carry Yen (05/08/2024)</button>
+        <button type="button" class="shock-chip" data-replay-date="2025-04-08">Tarifs 2025 (08/04/2025)</button>
+        <button type="button" class="shock-chip" data-replay-date="2025-04-23">Rebond 2025 (23/04/2025)</button>
+        <button type="button" class="shock-chip" data-replay-date="__LATEST__">Dernière séance</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Espace de Travail Principal -->
   <main class="main">
     <div id="status-banner" class="status-banner" role="status">
       <span id="status-text"></span>
       <button type="button" id="status-close" class="btn btn-sm">Fermer</button>
     </div>
 
-    <!-- VIEW V3: Moteur Quant Institutionnel (2022–2026) -->
-    <section id="view-v3" class="view-section active">
+    <!-- ONGLET 1 : Cockpit Décision CT -->
+    <section id="view-cockpit" class="view-section active" role="tabpanel">
+      <div id="v4-verdict-banner" class="card verdict-card"></div>
+
+      <div id="v4-flagship-grid" class="flagship-grid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Allocation Dynamique 0–22 Secteurs GICS (Anti-Cluster IA &amp; Évitement Total)</h2>
+            <div class="card-subtitle">
+              Seuls les secteurs à espérance causale positive (E[r] &gt; 0) dans une zone active sont retenus · Sinon poids exactement à 0,0 % (Cash ou Couverture Futures). Cliquez sur un secteur pour auditer ses formules.
+            </div>
+          </div>
+          <div class="pill-group" id="ctrl-sector-view">
+            <button type="button" class="pill-btn active" data-view="table">Tableau 22 Secteurs</button>
+            <button type="button" class="pill-btn" data-view="grid">Grille US vs Europe 11×2</button>
+          </div>
+        </div>
+
+        <div id="v4-sector-table-wrap" class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Secteur GICS</th>
+                <th>Statut CT</th>
+                <th class="num">E[r] Horizon</th>
+                <th class="num">Prob. &gt; 0</th>
+                <th class="num">Corr. US Tech</th>
+                <th class="num">Poids Brut</th>
+                <th class="num">Signal Jour (w)</th>
+                <th class="num">Impact Anti-Cluster</th>
+                <th class="num">Portefeuille Lissé</th>
+                <th class="num">Contrib. Risque</th>
+              </tr>
+            </thead>
+            <tbody id="v4-sector-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="v4-sector-grid-wrap" style="display:none;">
+          <div class="heatmap-header-row">
+            <div>Secteur GICS</div>
+            <div>États-Unis (S&amp;P 500 GICS)</div>
+            <div>Europe (STOXX 600 / MSCI EU GICS)</div>
+          </div>
+          <div id="v4-sector-grid-body"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ONGLET 2 : Calendrier & Backtest CT -->
+    <section id="view-backtest" class="view-section" role="tabpanel">
       <div class="toolbar">
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <label for="v3-asset-select" style="font-weight:600;font-size:13px;">Indice analysé :</label>
-          <select id="v3-asset-select" class="input-select"></select>
-          <label for="v3-cost-bps" style="font-size:12.5px;color:var(--text-secondary);">Frais :</label>
-          <select id="v3-cost-bps" class="input-select mono">
-            <option value="0">0 bps</option>
-            <option value="5" selected>5 bps (futures)</option>
-            <option value="15">15 bps (ETF)</option>
-          </select>
+        <div class="ctrl-inline">
+          <label for="bt-target-select" class="ctrl-label-strong">Cible analysée :</label>
+          <select id="bt-target-select" class="input-select"></select>
         </div>
-        <button type="button" id="btn-export-v3-audit" class="btn btn-primary btn-sm">
-          Exporter Audit Jour par Jour (.csv pour Excel)
-        </button>
-      </div>
-
-      <div id="v3-kpi-grid" class="kpi-grid"></div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px;" class="cta-charts-grid">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Performance Cumulée V3 (depuis 01/01/2022, nette de frais)</h2>
-              <div class="card-subtitle">Mêmes règles exactes US &amp; Europe · Zéro look-ahead bias (signal J-1 appliqué à J)</div>
-            </div>
-          </div>
-          <div class="chart-box-lg">
-            <canvas id="chart-v3-equity"></canvas>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Exposition V3, Stress Macro &amp; Corrélation 11 Secteurs GICS</h2>
-              <div class="card-subtitle">Traçabilité visuelle de chaque phase de dé-risquage (2022 taux, 2025 tarifs, etc.)</div>
-            </div>
-          </div>
-          <div class="chart-box-lg">
-            <canvas id="chart-v3-diag"></canvas>
-          </div>
+        <div class="pill-group" id="ctrl-bt-chart-mode">
+          <button type="button" class="pill-btn active" data-mode="equity">Équité Base 100</button>
+          <button type="button" class="pill-btn" data-mode="drawdown">Drawdown (%)</button>
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;" class="cta-charts-grid">
+      <div id="v4-bt-kpis" class="kpi-grid"></div>
+
+      <div class="card mb-18">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Calendrier Hebdomadaire de Timing d'Entrée CT (2022–2026)</h2>
+            <div class="card-subtitle">
+              Vert foncé = Entrée Optimale · Vert clair = Favorable · Ambre = Prudence · Rouge = Éviter / Cash 0 %. Cliquez sur une semaine ou une séance pour synchroniser le Replay global.
+            </div>
+          </div>
+        </div>
+        <div id="v4-weekly-calendar"></div>
+      </div>
+
+      <div class="grid-2 mb-18">
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Performance Année par Année (2022–2026)</h2>
-              <div class="card-subtitle">Validation multi-régimes : Bear Market 2022, Bull 2023–2024, Choc 2025, 2026</div>
+              <h2 class="card-title">Prix, Régimes CT &amp; Exposition (Signal Jour vs Lissé)</h2>
+              <div class="card-subtitle">Vert = Entrée Optimale/Favorable · Rouge = Évitement 0 % · Cliquez sur le graphique pour sauter à une séance</div>
+            </div>
+          </div>
+          <div class="chart-box-lg">
+            <canvas id="v4-chart-price"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Courbe Hors-Échantillon (depuis 03/01/2022, nette de frais)</h2>
+              <div class="card-subtitle">Strictement causal (signal clôture J appliqué à J+1) · Comparaison 0 % Cash, +Taux sans risque et Référence passive</div>
+            </div>
+          </div>
+          <div class="chart-box-lg">
+            <canvas id="v4-chart-equity"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2 mb-18">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Étude Forward CT (+5j / +10j) par Régime sans Seuil</h2>
+              <div class="card-subtitle">Rendements futurs moyens réalisés après chaque état causal (validation hors-échantillon)</div>
             </div>
           </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Année</th>
-                  <th class="num">Buy &amp; Hold</th>
-                  <th class="num">V3 Long-Only</th>
-                  <th class="num">Alpha LO</th>
-                  <th class="num">V3 Overlay</th>
+                  <th>Régime CT</th>
+                  <th class="num">Séances (%)</th>
+                  <th class="num">Moy. +5j</th>
+                  <th class="num">Taux Réussite +5j</th>
+                  <th class="num">Moy. +10j</th>
+                  <th class="num">Taux Réussite +10j</th>
                 </tr>
               </thead>
-              <tbody id="v3-yearly-tbody"></tbody>
+              <tbody id="v4-regime-tbody"></tbody>
             </table>
           </div>
         </div>
@@ -163,327 +270,186 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Audit Transparent du Signal du Jour (100 % vérifiable)</h2>
-              <div class="card-subtitle mono" id="v3-latest-date">—</div>
+              <h2 class="card-title">Performance Année par Année (2022–2026)</h2>
+              <div class="card-subtitle">Comparaison honnête multi-régimes (choc taux 2022, hausse IA 2023–2024, tarifs 2025, rotation 2026)</div>
             </div>
           </div>
-          <div id="v3-latest-audit"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW 0: Labo CTA & Régimes (V2 Institutionnelle) -->
-    <section id="view-cta" class="view-section">
-      <div class="toolbar">
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <label for="cta-asset-select" style="font-weight:600;font-size:13px;">Indice / Secteur analysé :</label>
-          <select id="cta-asset-select" class="input-select"></select>
-          <label for="cta-cost-bps" style="font-size:12.5px;color:var(--text-secondary);">Frais par rotation (bps) :</label>
-          <select id="cta-cost-bps" class="input-select mono">
-            <option value="0">0 bps (brut)</option>
-            <option value="5" selected>5 bps (futures)</option>
-            <option value="15">15 bps (ETF / cash)</option>
-          </select>
-        </div>
-        <div class="card-subtitle">Comparaison honnête hors-warmup, sans look-ahead bias et nette de coûts de transaction</div>
-      </div>
-
-      <!-- KPI Horse-Race 4 colonnes -->
-      <div id="cta-kpi-grid" class="kpi-grid"></div>
-
-      <!-- Horse-Race Equity Chart + CTA Net Positioning Chart -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px;" class="cta-charts-grid">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Duel des Modèles — Courbes d'Équité (Base 100, nettes de frais)</h2>
-              <div class="card-subtitle">Modèle 1 (CTA+Régime Vol/Crédit) vs Modèle 2 (Flux CTA &amp; Squeeze) vs Buy &amp; Hold vs V1</div>
-            </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Année</th>
+                  <th class="num">Référence Passive</th>
+                  <th class="num">V4 (0 % Cash)</th>
+                  <th class="num">V4 (+Taux Rf)</th>
+                  <th class="num">Écart vs Passif</th>
+                </tr>
+              </thead>
+              <tbody id="v4-yearly-tbody"></tbody>
+            </table>
           </div>
-          <div class="chart-box-lg">
-            <canvas id="chart-horse-race"></canvas>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Positionnement Estimé des CTA Systématiques (-100% à +100%)</h2>
-              <div class="card-subtitle">4 poches de tendance (20j / 50j / 100j / 200j) ajustées de la volatilité réalisée 20j</div>
-            </div>
-          </div>
-          <div class="chart-box-lg">
-            <canvas id="chart-cta-pos"></canvas>
-          </div>
-        </div>
-      </div>
-
-      <!-- CTA Trigger Levels Table across Flagship Indices & Sectors -->
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Radar des Seuils de Bascule CTA (Niveaux Exacts pour Demain) &amp; Positionnement</h2>
-            <div class="card-subtitle">Niveaux de clôture exacts où les poches CTA (CT 20j, MT 50j, LT 100j, Séculaire 200j) basculent d'acheteur à vendeur (et inversement). Cliquez sur une ligne pour charger son backtest ci-dessus.</div>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table" id="cta-triggers-table">
-            <thead>
-              <tr>
-                <th>Indice / Secteur</th>
-                <th class="num">Dernier</th>
-                <th class="num">Pos. Net CTA</th>
-                <th class="num">Δ CTA 5j</th>
-                <th>Modèle 1 (CTA + Régime)</th>
-                <th>Modèle 2 (Flux CTA)</th>
-                <th class="num">Seuil CT (20j)</th>
-                <th class="num">Seuil MT (50j)</th>
-                <th class="num">Seuil LT (100j)</th>
-                <th class="num">Seuil 200j</th>
-              </tr>
-            </thead>
-            <tbody id="cta-triggers-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW 1: Synthèse & Screener -->
-    <section id="view-screener" class="view-section">
-      <div id="flagship-grid" class="flagship-grid"></div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Screener Indices &amp; Secteurs GICS (US / Europe)</h2>
-            <div class="card-subtitle">Lecture contrarienne : &lt; <span id="lbl-fear-th">25</span> = Peur extrême (Achat) · &gt; <span id="lbl-greed-th">75</span> = Avidité extrême (Vente). Cliquez sur une ligne pour ouvrir l'analyse détaillée.</div>
-          </div>
-          <div class="toolbar" style="margin-bottom:0;">
-            <div class="pill-group" id="region-filters">
-              <button type="button" class="pill-btn active" data-filter="ALL">Tout</button>
-              <button type="button" class="pill-btn" data-filter="US">US</button>
-              <button type="button" class="pill-btn" data-filter="EU">Europe</button>
-              <button type="button" class="pill-btn" data-filter="ALERTS">Alertes actives</button>
-            </div>
-            <button type="button" id="btn-export-screener" class="btn btn-sm">Exporter CSV</button>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table class="data-table" id="screener-table">
-            <thead>
-              <tr>
-                <th data-sort="name">Indice / Secteur</th>
-                <th data-sort="ticker">Ticker BBG</th>
-                <th class="num" data-sort="price">Dernier</th>
-                <th class="num" data-sort="perf5d">Perf 5j</th>
-                <th class="num" data-sort="perf20d">Perf 20j</th>
-                <th class="num" data-sort="score">Score 0-100</th>
-                <th class="num" data-sort="scoreDelta5d">Δ Score 5j</th>
-                <th data-sort="alert">Signal</th>
-                <th class="num">5 Piliers (M · E · V · B · C)</th>
-              </tr>
-            </thead>
-            <tbody id="screener-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW 2: Heatmap GICS US vs Europe -->
-    <section id="view-heatmap" class="view-section">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Heatmap Comparée des 11 Secteurs GICS — US (S&amp;P 500) vs Europe (STOXX 600)</h2>
-            <div class="card-subtitle">Vert = Peur extrême / opportunité d'achat contrarienne · Rouge = Avidité extrême / zone de prise de profit. Cliquez sur une cellule pour ouvrir le graphique.</div>
-          </div>
-        </div>
-        <div class="heatmap-header-row">
-          <div>Secteur GICS</div>
-          <div>États-Unis (S&amp;P 500 GICS)</div>
-          <div>Europe (STOXX 600 / MSCI EU GICS)</div>
-        </div>
-        <div id="heatmap-body"></div>
-      </div>
-    </section>
-
-    <!-- VIEW 3: Analyse Détaillée -->
-    <section id="view-detail" class="view-section">
-      <div class="toolbar">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label for="detail-asset-select" style="font-weight:600;font-size:13px;">Actif analysé :</label>
-          <select id="detail-asset-select" class="input-select"></select>
-        </div>
-        <div class="pill-group" id="detail-range-pills">
-          <button type="button" class="pill-btn" data-range="126">6 mois</button>
-          <button type="button" class="pill-btn active" data-range="252">1 an</button>
-          <button type="button" class="pill-btn" data-range="520">2 ans / Tout</button>
-        </div>
-      </div>
-
-      <div class="detail-layout">
-        <div style="display:flex;flex-direction:column;gap:16px;">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title" id="detail-chart-title">Prix &amp; Signaux de Timing</h2>
-                <div class="card-subtitle">Triangles pleins = Signaux confirmés au retournement · Cercles creux = Pré-alertes d'entrée en zone extrême</div>
-              </div>
-              <div id="detail-alert-badge"></div>
-            </div>
-            <div class="chart-box-lg">
-              <canvas id="chart-price"></canvas>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Score Fear &amp; Greed Court Terme (0–100)</h2>
-              <div class="card-subtitle mono" id="detail-score-summary">—</div>
-            </div>
-            <div class="chart-box-md">
-              <canvas id="chart-score"></canvas>
-            </div>
-          </div>
-        </div>
-
-        <aside class="card">
-          <div class="card-header">
-            <h2 class="card-title">Décomposition des 5 Piliers</h2>
-            <span class="card-subtitle mono" id="detail-date-label">—</span>
-          </div>
-          <div id="pillar-breakdown" class="pillar-list"></div>
-
-          <div class="param-group">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:12.5px;">Calibrage en direct</strong>
-              <button type="button" id="btn-reset-params" class="btn btn-sm">Réinitialiser</button>
-            </div>
-
-            <div class="slider-row">
-              <label for="param-fear">Seuil Peur (Achat &lt;)</label>
-              <span class="mono" id="val-fear">25</span>
-              <input type="range" id="param-fear" min="10" max="40" step="1" value="25" />
-            </div>
-
-            <div class="slider-row">
-              <label for="param-greed">Seuil Avidité (Vente &gt;)</label>
-              <span class="mono" id="val-greed">75</span>
-              <input type="range" id="param-greed" min="60" max="90" step="1" value="75" />
-            </div>
-
-            <div class="slider-row">
-              <label for="param-win">Fenêtre percentile (séances)</label>
-              <span class="mono" id="val-win">126</span>
-              <input type="range" id="param-win" min="60" max="252" step="6" value="126" />
-            </div>
-
-            <div class="slider-row">
-              <label for="w-momentum">Poids Momentum CT</label>
-              <span class="mono" id="val-w-momentum">25%</span>
-              <input type="range" id="w-momentum" min="0" max="60" step="5" value="25" />
-            </div>
-            <div class="slider-row">
-              <label for="w-excess">Poids Distance / Excès</label>
-              <span class="mono" id="val-w-excess">25%</span>
-              <input type="range" id="w-excess" min="0" max="60" step="5" value="25" />
-            </div>
-            <div class="slider-row">
-              <label for="w-volatility">Poids Volatilité &amp; Stress</label>
-              <span class="mono" id="val-w-volatility">20%</span>
-              <input type="range" id="w-volatility" min="0" max="60" step="5" value="20" />
-            </div>
-            <div class="slider-row">
-              <label for="w-breadth">Poids Breadth</label>
-              <span class="mono" id="val-w-breadth">15%</span>
-              <input type="range" id="w-breadth" min="0" max="60" step="5" value="15" />
-            </div>
-            <div class="slider-row">
-              <label for="w-credit">Poids Crédit HY</label>
-              <span class="mono" id="val-w-credit">15%</span>
-              <input type="range" id="w-credit" min="0" max="60" step="5" value="15" />
-            </div>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- VIEW 4: Backtest Historique -->
-    <section id="view-backtest" class="view-section">
-      <div class="toolbar">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <label for="bt-asset-select" style="font-weight:600;font-size:13px;">Actif backtesté :</label>
-          <select id="bt-asset-select" class="input-select"></select>
-          <div class="pill-group" id="bt-mode-pills">
-            <button type="button" class="pill-btn active" data-mode="confirmed">Signaux Confirmés (Retournement)</button>
-            <button type="button" class="pill-btn" data-mode="pre">Pré-alertes (Entrée directe)</button>
-          </div>
-        </div>
-        <button type="button" id="btn-export-bt" class="btn btn-sm">Exporter Journal Signaux (.csv)</button>
-      </div>
-
-      <div id="bt-kpi-grid" class="kpi-grid"></div>
-
-      <div class="card" style="margin-bottom:18px;">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Courbe d'Équité Comparée (Base 100, sans look-ahead bias)</h2>
-            <div class="card-subtitle">Exécution à la clôture du signal t, appliquée aux rendements à partir de t+1</div>
-          </div>
-        </div>
-        <div class="chart-box-lg">
-          <canvas id="chart-equity"></canvas>
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:18px;">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Étude d'Événements — Rendements Forward (+5j / +10j / +20j)</h2>
-            <div class="card-subtitle">Hit-Rate = % de trades gagnants (hausse après Achat, baisse après Vente)</div>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Type d'alerte</th>
-                <th class="num">Nb signaux</th>
-                <th class="num">Moy. +5j</th>
-                <th class="num">Hit +5j</th>
-                <th class="num">Moy. +10j</th>
-                <th class="num">Hit +10j</th>
-                <th class="num">Moy. +20j</th>
-                <th class="num">Hit +20j</th>
-              </tr>
-            </thead>
-            <tbody id="bt-event-tbody"></tbody>
-          </table>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">Journal Historique des Signaux</h2>
-          <span class="card-subtitle" id="bt-log-count">—</span>
+          <div>
+            <h2 class="card-title">Journal Chronologique des Transitions de Régime CT</h2>
+            <div class="card-subtitle">Cliquez sur une ligne pour basculer toute l'application sur cette séance</div>
+          </div>
         </div>
-        <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+        <div class="table-wrap table-scroll">
           <table class="data-table">
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Signal</th>
+                <th>Nouveau Statut CT</th>
                 <th class="num">Prix</th>
-                <th class="num">Score</th>
-                <th class="num">Fwd +5j</th>
-                <th class="num">Fwd +10j</th>
-                <th class="num">Fwd +20j</th>
+                <th class="num">E[r] Causal</th>
+                <th class="num">Signal Jour</th>
+                <th class="num">Réalisé +5j</th>
+                <th class="num">Réalisé +10j</th>
               </tr>
             </thead>
-            <tbody id="bt-log-tbody"></tbody>
+            <tbody id="v4-signal-log-tbody"></tbody>
           </table>
         </div>
+      </div>
+    </section>
+
+    <!-- ONGLET 3 : Corrélation IA & Clusters GICS -->
+    <section id="view-correlation" class="view-section" role="tabpanel">
+      <div class="toolbar">
+        <div class="ctrl-inline">
+          <span class="ctrl-label">Tri matrice</span>
+          <div class="pill-group" id="ctrl-corr-sort">
+            <button type="button" class="pill-btn active" data-sort="ai">Tri Cluster IA</button>
+            <button type="button" class="pill-btn" data-sort="region">Tri Région (US / EU)</button>
+          </div>
+
+          <span class="ctrl-label">Fenêtre synchrone 5j</span>
+          <div class="pill-group" id="ctrl-corr-window">
+            <button type="button" class="pill-btn active" data-win="60">60 séances</button>
+            <button type="button" class="pill-btn" data-win="126">126 séances</button>
+          </div>
+        </div>
+
+        <button type="button" id="btn-export-corr-tab3" class="btn btn-primary btn-sm">
+          Exporter Matrice 22×22 (.csv)
+        </button>
+      </div>
+
+      <div id="v4-corr-kpis" class="kpi-grid"></div>
+
+      <div class="grid-corr mb-18">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Matrice de Corrélation Synchrone 5j (22 Secteurs GICS US + Europe)</h2>
+              <div class="card-subtitle">
+                Échelle divergente centrée sur 0,00 (Rouge = forte co-variation Cluster IA · Vert sarcelle = décorrélation défensive). Les rendements 5j suppriment le décalage horaire US/Europe.
+              </div>
+            </div>
+          </div>
+          <div class="chart-box-matrix">
+            <canvas id="v4-chart-corr-matrix"></canvas>
+          </div>
+        </div>
+
+        <div class="corr-side-stack">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Évolution des Corrélations à US Tech (Cluster IA) &amp; PC1</h2>
+                <div class="card-subtitle">Corrélations glissantes 60j (%) sur rendements synchrones 5j · Cliquez pour changer de séance</div>
+              </div>
+            </div>
+            <div class="chart-box-md">
+              <canvas id="v4-chart-rolling-ai"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Impact Anti-Cluster IA : Poids Brut vs Poids Final (Spinu / Roncalli)</h2>
+                <div class="card-subtitle">Réduction automatique des paris redondants dans le cluster IA et rééquilibrage en budget de risque</div>
+              </div>
+            </div>
+            <div class="chart-box-md">
+              <canvas id="v4-chart-anticluster"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ONGLET 4 : Audit Formules, Export Excel & Santé des Données -->
+    <section id="view-audit" class="view-section" role="tabpanel">
+      <div class="card mb-18">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Centre d'Export &amp; Audit Excel (Zéro Boîte Noire)</h2>
+            <div class="card-subtitle">
+              Format Excel FR natif (BOM UTF-8, séparateur « ; », virgule décimale, nombres non quotés) ou CSV International — dont fiche mono-séance avec vraies formules Excel recalculables.
+            </div>
+          </div>
+          <div class="ctrl-inline">
+            <span class="ctrl-label">Format CSV</span>
+            <div class="pill-group" id="ctrl-csv-locale">
+              <button type="button" class="pill-btn active" data-locale="fr">Excel FR (; ,)</button>
+              <button type="button" class="pill-btn" data-locale="intl">CSV International (, .)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="export-bar">
+          <div class="ctrl-inline">
+            <label for="audit-asset-select" class="ctrl-label-strong">Actif audité :</label>
+            <select id="audit-asset-select" class="input-select"></select>
+          </div>
+          <div class="export-buttons">
+            <button type="button" id="btn-export-formula-day" class="btn btn-primary btn-sm">
+              1. Fiche Formules Jour J (.csv Excel live)
+            </button>
+            <button type="button" id="btn-export-asset-daily" class="btn btn-sm">
+              2. Audit Quotidien Actif 2022–2026 (.csv)
+            </button>
+            <button type="button" id="btn-export-sectors-snap" class="btn btn-sm">
+              3a. Allocation 22 Secteurs Jour J (.csv)
+            </button>
+            <button type="button" id="btn-export-sectors-hist" class="btn btn-sm">
+              3b. Historique 22 Secteurs 2022–2026 (.csv)
+            </button>
+            <button type="button" id="btn-export-corr-tab4" class="btn btn-sm">
+              4. Matrice Corrélation 22×22 (.csv)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-18">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title" id="v4-audit-heading">Auditer la séance</h2>
+            <div class="card-subtitle">
+              Décomposition exacte en 5 étapes : chaque multiplication et somme est vérifiable manuellement ou directement dans Excel (écart = 0,000000).
+            </div>
+          </div>
+        </div>
+        <div id="v4-audit-steps"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Diagnostic Santé des Données &amp; Contexte Macro</h2>
+            <div class="card-subtitle">
+              Couverture intégrale des séries Bloomberg (Prix, Macro incluant SPW/SPX et SKEW, Breadth, valeurs #N/A et mode autonome hors-ligne)
+            </div>
+          </div>
+        </div>
+        <div id="v4-data-health"></div>
       </div>
     </section>
   </main>

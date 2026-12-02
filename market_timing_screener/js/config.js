@@ -11,7 +11,7 @@
     { key: 'IND', name: 'Industrie', shortName: 'Industrie', usTicker: 'S5INDU Index', euTicker: 'MXEU0IN Index' },
     { key: 'CS', name: 'Conso. de Base', shortName: 'Conso. Base', usTicker: 'S5CONS Index', euTicker: 'MXEU0CS Index' },
     { key: 'EN', name: 'Énergie', shortName: 'Énergie', usTicker: 'S5ENRS Index', euTicker: 'MXEU0EN Index' },
-    { key: 'UTIL', name: 'Services aux Collectivités', shortName: 'Utilities', usTicker: 'S5UTIL Index', euTicker: 'MXEU0UT Index' },
+    { key: 'UTIL', name: 'Services aux Collectivités', shortName: 'Collectivités', usTicker: 'S5UTIL Index', euTicker: 'MXEU0UT Index' },
     { key: 'RE', name: 'Immobilier', shortName: 'Immobilier', usTicker: 'S5RLST Index', euTicker: 'SX86P Index' },
     { key: 'MAT', name: 'Matériaux', shortName: 'Matériaux', usTicker: 'S5MATR Index', euTicker: 'MXEU0MT Index' },
   ];
@@ -88,8 +88,74 @@
     { key: 'credit', label: 'Crédit / Safe-Haven', shortLabel: 'Crédit', desc: 'Variation 20j spreads HY US/EU (inversé)' },
   ];
 
+  // Métadonnées structurelles V4 (définitions calendaires, modes d'exécution & 6 facteurs causaux — zéro seuil arbitraire)
+  const V4_HORIZONS = [5, 10];
+
+  const V4_FEE_OPTIONS_BPS = [0, 5, 10, 15];
+
+  const V4_REBALANCE_MODES = [
+    {
+      key: 'tranche',
+      labelFr: 'Tranches glissantes (1/H par séance)',
+      shortFr: 'Tranches',
+      descFr: 'Moyenne mobile des H dernières décisions quotidiennes : exécution progressive sans à-coup.',
+    },
+    {
+      key: 'weekly',
+      labelFr: 'Rebalancement hebdomadaire (tous les H jours)',
+      shortFr: 'Hebdo',
+      descFr: 'Réallocation discrète à chaque fenêtre calendaire H (rotation minimale).',
+    },
+  ];
+
+  const V4_FEATURES_FR = [
+    {
+      key: 'rateChg20d',
+      labelFr: 'Choc Taux 10A (20j)',
+      shortFr: 'Taux 20j',
+      formulaFr: 'Y10(t) − Y10(t−20)',
+      sourceRegion: 'regional',
+    },
+    {
+      key: 'hyVsMa20',
+      labelFr: 'Tension Crédit HY vs MM20',
+      shortFr: 'Crédit HY',
+      formulaFr: 'HY_OAS(t) − MM20(HY_OAS)(t)',
+      sourceRegion: 'regional',
+    },
+    {
+      key: 'ivSlope',
+      labelFr: 'Pente Volatilité Implicite',
+      shortFr: 'Pente Vol',
+      formulaFr: 'ln(VIX / VIX3M) [US] · ln(V2X / EWMA60(V2X)) [EU]',
+      sourceRegion: 'regional',
+    },
+    {
+      key: 'breadthThrust',
+      labelFr: 'Impulsion Breadth (>MM20 − >MM50)',
+      shortFr: 'Imp. Breadth',
+      formulaFr: 'Breadth20(t) − Breadth50(t)',
+      sourceRegion: 'regional',
+    },
+    {
+      key: 'breadth50',
+      labelFr: 'Positionnement Breadth (>MM50)',
+      shortFr: 'Breadth 50',
+      formulaFr: 'Breadth50(t)',
+      sourceRegion: 'regional',
+    },
+    {
+      key: 'ret5dZ',
+      labelFr: 'Élongation CT 5j (r5j / σ5j)',
+      shortFr: 'Élong. 5j',
+      formulaFr: '(P(t) / P(t−5) − 1) / σ_5j(t)',
+      sourceRegion: 'asset',
+    },
+  ];
+
   function normalizeHeader(str) {
     return String(str || '')
+      .replace(/^\ufeff/, '')
       .trim()
       .toUpperCase()
       .replace(/\s+/g, ' ')
@@ -142,6 +208,10 @@
     MACRO_SERIES,
     DEFAULT_PARAMS,
     PILLAR_META,
+    V4_HORIZONS,
+    V4_FEE_OPTIONS_BPS,
+    V4_REBALANCE_MODES,
+    V4_FEATURES_FR,
     normalizeHeader,
     COLUMN_LOOKUP: buildColumnLookup(),
   };
