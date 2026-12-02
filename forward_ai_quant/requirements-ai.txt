@@ -1,0 +1,5 @@
+# Optionnel : active le vrai Transformer financier local ProsusAI/finbert (zéro clé API, 100 % local)
+# Note : sans ce fichier, l'outil tourne déjà en mode NLP institutionnel Loughran-McDonald + Banques Centrales/IA.
+torch>=2.2.0
+transformers>=4.44.0
+onnxruntime>=1.19.0
