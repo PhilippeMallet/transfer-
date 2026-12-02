@@ -223,6 +223,13 @@ def _long_only_minvar_or_conv_weights(
     return [v / sx for v in x] if sx > 1e-12 else [1.0 / m] * m
 
 
+def ward_cluster_rmt(corr_rmt: Sequence[Sequence[float]], n_signal_factors: int) -> list[list[int]]:
+    """Calcule la partition structurelle de Ward sur la matrice 22×22 débruitée RMT."""
+    n = len(corr_rmt)
+    n_clusters = max(2, min(n, max(2, n_signal_factors + 1)))
+    return _ward_cluster_partition(corr_rmt, n_clusters)
+
+
 def nested_clustered_optimization(
     cov_rmt: Sequence[Sequence[float]],
     corr_rmt: Sequence[Sequence[float]],
@@ -230,6 +237,7 @@ def nested_clustered_optimization(
     active_indices: Sequence[int],
     n_signal_factors: int = 3,
     total_budget: float = 1.0,
+    precomputed_clusters: Sequence[Sequence[int]] | None = None,
 ) -> dict[str, Any]:
     """Nested Clustered Optimization (NCO — López de Prado, 2019) sur les secteurs actifs (0 à 22).
     Brise structurellement les clusters corrélés (comme le Cluster IA cross-GICS) tout en respectant
@@ -272,9 +280,20 @@ def nested_clustered_optimization(
     sub_cov = [[cov_rmt[i][j] for j in active_indices] for i in active_indices]
     sub_conv = [max(1e-6, convictions[i]) for i in active_indices]
 
-    # Nombre de clusters déterminé structurellement par RMT (max(2, min(k_act-1, n_signal_factors + 1)))
-    n_clusters = max(2, min(k_act, max(2, n_signal_factors + 1)))
-    local_clusters = _ward_cluster_partition(sub_corr, n_clusters)
+    # Partition structurelle RMT (évite le churn de re-clustering quotidien quand 1 secteur passe à 0 %)
+    if precomputed_clusters is not None:
+        pos_of_glob = {g: pos for pos, g in enumerate(active_indices)}
+        local_clusters = [
+            [pos_of_glob[g] for g in cl if g in pos_of_glob]
+            for cl in precomputed_clusters
+        ]
+        local_clusters = [cl for cl in local_clusters if cl]
+        if not local_clusters:
+            n_clusters = max(2, min(k_act, max(2, n_signal_factors + 1)))
+            local_clusters = _ward_cluster_partition(sub_corr, n_clusters)
+    else:
+        n_clusters = max(2, min(k_act, max(2, n_signal_factors + 1)))
+        local_clusters = _ward_cluster_partition(sub_corr, n_clusters)
 
     # Étape 1 : Allocation Intra-Cluster (chaque cluster = 1 facteur réduit)
     M = len(local_clusters)
@@ -286,8 +305,18 @@ def nested_clustered_optimization(
         w_in = _long_only_minvar_or_conv_weights(c_cov, c_conv)
         for pos, loc_i in enumerate(members):
             W_intra[loc_i][m_idx] = w_in[pos]
-        # Conviction moyenne du cluster (empêche un cluster de 5 clones IA d'avoir 5× plus de budget!)
-        cluster_conv[m_idx] = sum(c_conv) / len(members)
+        # Nombre effectif exact de paris indépendants intra-cluster : N_eff = k / (1 + (k - 1) * ρ̄_m)
+        # -> 5 clones IA (ρ̄ = 0,95) valent 1,04 pari (écrasés!), tandis que 6 secteurs diversifiés (ρ̄ = 0,40) valent 2,0 paris
+        km = len(members)
+        if km == 1:
+            n_eff_intra = 1.0
+        else:
+            pair_corr = [sub_corr[members[a]][members[b]] for a in range(km) for b in range(a + 1, km)]
+            rho_bar = clamp(sum(pair_corr) / max(1, len(pair_corr)), 0.0, 0.999)
+            n_eff_intra = km / (1.0 + (km - 1.0) * rho_bar)
+        # Conviction pondérée du cluster × paris indépendants effectifs (évite qu'un singleton défensif écrase 6 secteurs)
+        cl_conv_val = sum(w_in[pos] * c_conv[pos] for pos in range(km))
+        cluster_conv[m_idx] = cl_conv_val * n_eff_intra
 
     # Étape 2 : Matrice de covariance réduite des clusters Σ_cl = W_intra^T Σ_sub W_intra
     cov_cl = [[0.0] * M for _ in range(M)]

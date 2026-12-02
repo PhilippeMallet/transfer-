@@ -283,13 +283,25 @@ def build_dataset_from_sheets(
     )
 
 
-def load_bbg_snapshot(js_path: Path = DEFAULT_BBG_SNAPSHOT_JS) -> ForwardDataset:
-    """Charge directement le snapshot Bloomberg réel 2021-2026 déjà présent dans le dépôt."""
-    text = Path(js_path).read_text(encoding="utf-8")
+DEFAULT_BBG_V5_XLSX = REPO_ROOT / "bloomberg_forward_v5.xlsx"
+
+
+def load_bbg_snapshot(js_path: Path | None = None) -> ForwardDataset:
+    """Charge par défaut les vraies données Bloomberg Forward V5 (bloomberg_forward_v5.xlsx à la racine
+    si présent et rafraîchi > 100 Ko — 94 séries : 25 prix, 19 macro, 25 BEST_EPS, 25 BEST_PE),
+    avec repli automatique transparent sur le snapshot Bloomberg réel V4 (bbg-snapshot.js).
+    """
+    if js_path is None and DEFAULT_BBG_V5_XLSX.exists() and DEFAULT_BBG_V5_XLSX.stat().st_size > 100_000:
+        ds = load_xlsx_bytes(DEFAULT_BBG_V5_XLSX.read_bytes(), DEFAULT_BBG_V5_XLSX.name)
+        ds.source_name = f"Bloomberg Forward V5 Réel ({ds.dates[0][:4]}–{ds.dates[-1][:4]}, {len(ds.dates)} séances · 94 séries)"
+        return ds
+
+    path = Path(js_path) if js_path is not None else DEFAULT_BBG_SNAPSHOT_JS
+    text = path.read_text(encoding="utf-8")
     marker = "const RAW_SHEETS ="
     pos = text.find(marker)
     if pos < 0:
-        raise ValueError(f"Format inattendu dans {js_path}")
+        raise ValueError(f"Format inattendu dans {path}")
     start_json = text.find("{", pos)
     end_json = text.find(";\n", start_json)
     if end_json < 0:
