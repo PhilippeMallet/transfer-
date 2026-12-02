@@ -2,6 +2,8 @@
 
 Plateforme quantitative institutionnelle **100 % Python**, conçue pour un gérant actions **Long-Only US & Europe** (3 indices phares + **22 secteurs GICS**), entièrement basée sur des **signaux *forward-looking*** (options implicites, courbe de taux, crédit, révisions consensus `BEST_EPS`/`BEST_PE`, calendrier catalyseurs et analyse IA locale de notes/PDF) — **zéro moyenne mobile de prix, zéro RSI, zéro seuil arbitraire**.
 
+> **Documentation complète & guide de lecture des 5 onglets** : consulter **[GUIDE_UTILISATEUR_V5.md](GUIDE_UTILISATEUR_V5.md)**.
+
 ---
 
 ## Architecture Quantitative (Niveau Institutionnel)
