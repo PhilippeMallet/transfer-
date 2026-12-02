@@ -149,6 +149,31 @@ class TestRegimesRmtNco(unittest.TestCase):
         dr_raw = sum(w_raw[i] * vol for i in range(N)) / math.sqrt(var_raw)
         self.assertGreater(res["dr"], dr_raw + 0.15)
 
+    def test_nco_precomputed_clusters_and_neff_intra_vs_singleton(self) -> None:
+        # 1 singleton défensif (vol=1.5 %, P50=0.18 %) vs 4 secteurs diversifiés (corr=0.35, vol=3.0 %, P50=0.80 %)
+        # Avec budget de risque E[r]*(1-P_down) et N_eff_intra, le cluster diversifié à fort alpha domine nettement le singleton.
+        N = 5
+        vols = [0.015, 0.030, 0.030, 0.030, 0.030]
+        corr = [[1.0 if i == j else (0.05 if i == 0 or j == 0 else 0.35) for j in range(N)] for i in range(N)]
+        cov = [[corr[i][j] * vols[i] * vols[j] for j in range(N)] for i in range(N)]
+        conv = [0.0018 * 0.80, 0.0080 * 0.80, 0.0080 * 0.80, 0.0080 * 0.80, 0.0080 * 0.80]
+        clusters = [[0], [1, 2, 3, 4]]
+
+        res = nested_clustered_optimization(
+            cov_rmt=cov,
+            corr_rmt=corr,
+            convictions=conv,
+            active_indices=[0, 1, 2, 3, 4],
+            n_signal_factors=2,
+            total_budget=1.0,
+            precomputed_clusters=clusters,
+        )
+        w = res["weights"]
+        self.assertAlmostEqual(sum(w), 1.0, places=6)
+        # Solution analytique exacte Roncalli (w ∝ √b / σ) : le singleton défensif reste ~31 % (< 35 %) vs ~69 % (> 65 %)
+        self.assertLess(w[0], 0.35)
+        self.assertGreater(sum(w[1:]), 0.65)
+
 
 if __name__ == "__main__":
     unittest.main()

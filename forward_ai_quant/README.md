@@ -9,22 +9,22 @@ Plateforme quantitative institutionnelle **100 % Python**, conçue pour un géra
 1. **Double Alimentation 100 % *Forward*** (`data/bloomberg_template_v5.py`, `data/loaders.py`, `data/free_feeds.py`) :
    - **Mode Gold Bloomberg Forward V5** : classeur prêt à rafraîchir **[templates/bloomberg_forward_v5.xlsx](templates/bloomberg_forward_v5.xlsx)** (`=BDH`, `Days=W, Fill=P`) couvrant les 25 prix, **19 séries Forward** (`VIX9D`, `VIX`, `VIX3M`, `VIX6M`, `VVIX`, `SKEW`, **`COR3M`**, `V2X`, `2s10s`, `TIPS 10A`, `5Y5Y`, `CESI`, `HY OAS`, `SPW`) + **`BEST_EPS` & `BEST_PE_RATIO` sur les 25 actifs**.
    - **Connecteur gratuit automatique** : `FRED` (`DGS2/10`, `DFII10`, `T5YIFR`, `HY OAS`) + `CBOE` (`VIX9D/3M/6M`, `VVIX`, `SKEW`, `COR3M`) + `Yahoo Finance`.
-   - **Chargement immédiat** du snapshot Bloomberg réel `2021–2026` (`1 543` séances) déjà présent dans le dépôt + mode **Démo Forward V5 complet**.
+   - **Chargement automatique prioritaire** de `bloomberg_forward_v5.xlsx` à la racine du dépôt dès qu'il est rafraîchi (`94` séries réelles `2021–2026`), avec repli automatique sur le snapshot Bloomberg `bbg-snapshot.js` + mode **Démo Forward V5 complet**.
 
 2. **Détection de Rupture de Régime Temps Réel** (`engine/regimes.py`) :
    - **BOCPD (Adams & MacKay, 2007)** : modèle bayésien en ligne conjugué Student-t calculant chaque séance $P(\text{rupture} \le 3\text{j} \mid y_{1:t})$.
    - **HMM Causal Gaussien à 3 États** (*Expansion Dispersée*, *Stress Taux & Crédit*, *Rupture Systémique*) : ré-estimation causale périodique + **filtrage forward strict** $P(S_t = k \mid y_{1:t})$ (jamais de lissage futur).
 
 3. **Distribution Calibrée Conformal + Triple-Barrier + Exact Combined SHAP** (`engine/quantile_ml.py`) :
-   - **Cible GLS normalisée par volatilité** ($r_{t \to t+H} / \sigma_H(t)$) + **Empirical Bayes Ridge** avec sélection 100 % causale de $\lambda^*$ par **Purged-Block CV** (ajusté du facteur de Bartlett $\text{VIF}_H$) + **Logistic-Ridge IRLS** pour la probabilité Triple-Barrier.
-   - **Quantile GBDT régularisés sur résidus** (perte *Pinball* `q = 0,10 ; 0,50 ; 0,90`) + **Conformalized Quantile Regression (Romano et al., 2019)** recalibrant `[P10, P90]` hors-échantillon pour garantir une couverture réelle de 80 %.
+   - **Cible GLS normalisée par volatilité** ($r_{t \to t+H} / \sigma_H(t)$) + **Empirical Bayes Ridge** ($\lambda^*$ sélectionné par **Purged-Block CV**, facteur de Bartlett $\text{VIF}_H$) + **Logistic-Ridge par Majoration Quadratique de Böhning (1992)** (accéléré automatiquement par BLAS si `numpy` est présent).
+   - **Quantile GBDT régularisés sur résidus** (perte *Pinball* `q = 0,10 ; 0,50 ; 0,90`) + **Conformalized Quantile Regression (Romano et al., 2019)** recalibrant `[P10, P90]` hors-échantillon pour garantir une couverture réelle de `80 %`.
    - **Triple-Barrier Labeling (López de Prado)** : probabilité calibrée de choc baissier CT (`-σ_H` touché avant `+σ_H`).
    - **Exact Combined Linear + Path-Dependent TreeSHAP (Lundberg et al., 2020)** : $\phi_0 + \sum_k \phi_k = \hat{f}(x)$ à `< 1e-12` (précision machine `~1e-18`).
-   - **Signal Continu Pur Bayésien (`0,0 %` à `100,0 %`, sans zone morte — López de Prado Ch. 10)** : $w = 2\,\Phi(z_{\text{ann}}(1-P_{\text{down}})) - 1$ avec évitement total `0 %` dès que $\mu \le 0$ ou $P_{\text{down}} \ge 50\,\%$, et ratio explicite de couverture Futures (`ES` US / `SX5E` Europe).
+   - **Signal Continu Pur Merton Quarter-Kelly (`0,0 %` à `100,0 %`, sans zone morte)** : $w = \tanh\!\big(\frac{\mu_{\text{adj}}}{4\,\sigma_{\text{down}}^2}(1-P_{\text{down}})\big)$ — capture le marché haussier en régime calme (`VIX ~13`), coupe mécaniquement l'exposition en régime volatile (`VIX ~30`), et impose `0,0 %` dès que $\mu \le 0$ ou $P_{\text{down}} \ge 50\,\%$ (avec ratios explicites Futures `ES` / `SX5E`).
 
 4. **Anti-Cluster IA Niveau 5 : RMT Marchenko-Pastur + NCO** (`engine/rmt_nco.py`) :
    - Débruitage spectral par **Random Matrix Theory (Marchenko-Pastur)** sur la matrice `22 × 22` synchrone 5 jours (isole les facteurs signal $\lambda_i > \lambda_+$ du bulk de bruit).
-   - **Nested Clustered Optimization (NCO — López de Prado, 2019)** sur clustering hiérarchique de Ward avec solveur **Spinu/Roncalli Conviction Risk-Budgeting** intra- et inter-cluster : brise structurellement la concentration du Cluster IA cross-GICS sur l'ensemble dynamique `0` à `22` secteurs.
+   - **Nested Clustered Optimization (NCO — López de Prado, 2019)** sur clusters structurels de Ward avec **Spinu/Roncalli Risk-Budgeting** en espérance de rendement survie ($E[r](1-P_{\text{down}})$) et pondération inter-cluster par nombre effectif exact de paris indépendants $N_{\text{eff,intra}} = k / (1 + (k-1)\bar{\rho}_m)$.
 
 5. **Audit Statistique Anti-Overfitting** (`engine/validation.py`) :
    - **Purged & Embargoed K-Fold CV**, **Deflated Sharpe Ratio (DSR)**, **Probability of Backtest Overfitting (PBO via CSCV)**, couverture Conformal et **Brier Score**.

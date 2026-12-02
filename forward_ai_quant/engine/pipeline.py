@@ -467,11 +467,15 @@ def run_forward_quant_pipeline(
 
     cor3m_arr = dataset.macro.get("COR3M")
     last_rmt = None
+    last_clusters_22: list[list[int]] | None = None
     last_rmt_t = -999
+
+    from forward_ai_quant.engine.rmt_nco import ward_cluster_rmt
 
     for t in range(backtest_start_idx, n):
         if last_rmt is None or (t - last_rmt_t) >= 10 or t == last_valid_idx:
             last_rmt = get_rmt_at(t, win=60)
+            last_clusters_22 = ward_cluster_rmt(last_rmt["corr_rmt"], last_rmt["n_signal_factors"])
             last_rmt_t = t
             rmt_cache[t] = last_rmt
 
@@ -493,8 +497,10 @@ def run_forward_quant_pipeline(
             z_cap = w_us_zone[t] if reg == "US" else w_eu_zone[t]
             w_s = sa["exposure"][t]
             if z_cap > 1e-9 and w_s > 1e-9:
-                # Conviction forward = exposition CVaR-Kelly × (1 + asymétrie bornée)
-                conv[i] = w_s * (1.0 + min(2.0, sa["asymmetry"][t]))
+                # Budget de risque exact (Roncalli) : proportionnel à l'espérance de rendement survie E[r] × (1 - P_down)
+                # Comme Risk-Budgeting impose w_i · σ_i ∝ b_i, cela donne exactement w_i ∝ Forward Sharpe (E[r]/σ_i)
+                # sans jamais diviser 3× par la volatilité (corrige le biais défensif excessif sur Collectivités)!
+                conv[i] = max(1e-6, sa["p50"][t]) * (1.0 - clamp(sa["p_down_barrier"][t], 0.0, 0.99))
                 if reg == "US":
                     act_us.append(i)
                 else:
@@ -526,7 +532,7 @@ def run_forward_quant_pipeline(
                 raw_w[i] = budget_eu * (conv[i] / se)
         weights_raw_conv[t] = raw_w
 
-        # 2. Allocation Anti-Cluster IA par NCO sur matrice RMT Marchenko-Pastur
+        # 2. Allocation Anti-Cluster IA par NCO sur matrice RMT Marchenko-Pastur (clusters structurels stables)
         nco = nested_clustered_optimization(
             cov_rmt=last_rmt["cov_rmt"],
             corr_rmt=last_rmt["corr_rmt"],
@@ -534,6 +540,7 @@ def run_forward_quant_pipeline(
             active_indices=active_all,
             n_signal_factors=last_rmt["n_signal_factors"],
             total_budget=tot_budget,
+            precomputed_clusters=last_clusters_22,
         )
         w_f = list(nco["weights"])
         # Garantir respect strict des plafonds régionaux US/EU
